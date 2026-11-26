@@ -1,31 +1,69 @@
-# React + Vite
+# Mentlify
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Mentlify adalah aplikasi web mentoring *peer-to-peer* untuk mahasiswa. Melalui aplikasi ini, mahasiswa dapat mendaftar sebagai **Mentee** untuk mencari mentor dan memesan sesi belajar, atau sebagai **Mentor** untuk mengelola jadwal, bank soal, serta pendapatan. Tersedia juga halaman **Admin** untuk verifikasi mentor dan pengelolaan keuangan/dispute.
 
-Currently, two official plugins are available:
+Repository ini berisi kode *frontend* yang dibangun dengan React dan Vite, serta disiapkan untuk diintegrasikan dengan *backend* PHP dan SQLite.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Fitur Aplikasi
 
-## React Compiler
+**Mentee**
+- Registrasi, login, dan onboarding (`/login`, `/onboarding`)
+- Dasbor ringkasan jadwal dan aktivitas (`/mentee/dasbor`)
+- Pencarian mentor dan pemesanan sesi (`/mentee/cari-mentor`)
+- Jadwal sesi, ruang interaksi, dan pengajuan banding (`/mentee/jadwal-sesi`)
+- Pemberian rating dan ulasan (`/mentee/rating`)
+- Dompet koin dan top-up (`/mentee/dompet`, `/mentee/top-up`)
+- Profil dan pengaturan akun (`/mentee/profil`)
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+**Mentor**
+- Dasbor mentor (`/mentor/dasbor`)
+- Pengaturan ketersediaan jadwal dan daftar sesi (`/mentor/jadwal-sesi`)
+- Pengelolaan bank soal (`/mentor/bank-soal`)
+- Lihat rating dari mentee (`/mentor/rating`)
+- Dompet pendapatan dan pencairan dana / payout (`/mentor/dompet`, `/mentor/payout`)
+- Profil dan pengaturan akun (`/mentor/profil`)
 
-## Expanding the ESLint configuration
+**Admin**
+- Login admin (`/admin/login`)
+- Verifikasi data mentor (`/admin/verifikasi-mentor`)
+- Monitoring keuangan dan penyelesaian dispute (`/admin/finance`, `/admin/keuangan-dispute`)
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+## Teknologi yang Digunakan
 
-# 🚀 Mentlify - Platform P2P Mentoring Mahasiswa (React + Tailwind CSS)
+- **React 19** & **Vite 8**
+- **React Router DOM v7** untuk navigasi antar halaman
+- **Tailwind CSS v3** untuk styling
+- **Lucide React** untuk ikon
 
-Repository ini berisi *source code frontend* aplikasi **Mentlify** yang dibagi menjadi **8 Page Inti**.
+## Cara Menjalankan di Lokal
 
----
+Pastikan **Node.js** dan **npm** sudah terpasang.
 
-## 🛠️ Cara Menjalankan Proyek (Untuk Anggota Tim)
+1. Clone repository ini lalu masuk ke folder proyek:
+   ```bash
+   git clone <url-repository>
+   cd Mentlify
+   ```
 
-Saat pertama kali mengunduh (*clone*) proyek ini dari GitHub ke laptop:
-
-1. Buka folder ini di **VS Code**.
-2. Buka Terminal (`Ctrl + ~`), lalu ketik perintah ini untuk menginstal semua paket:
+2. Install seluruh dependency:
    ```bash
    npm install
+   ```
+
+3. Jalankan server development:
+   ```bash
+   npm run dev
+   ```
+   Akses aplikasi melalui alamat lokal yang tampil di terminal (umumnya `http://localhost:5173`).
+
+4. Perintah lainnya:
+   - `npm run build` : mem-build aplikasi ke folder `dist/` untuk kebutuhan produksi
+   - `npm run preview` : melihat hasil build produksi secara lokal
+   - `npm run lint` : mengecek kode dengan ESLint
+
+## Struktur Folder
+
+- `src/pages/` — Halaman utama pembungkus rute
+- `src/components/` — Komponen UI yang dikelompokkan per fitur (`page01-login` s.d. `page09-ADMfin` dan `layouts`)
+- `src/assets/` — Aset gambar dan logo
+- `src/App.jsx` — Pengaturan rute dan state peran pengguna (`mentee`, `mentor`, `admin`)
