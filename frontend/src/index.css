@@ -1,0 +1,125 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* =========================================================
+   Interaksi global Mentlify
+   Satu set gaya yang sama untuk seluruh halaman.
+   Memakai properti `scale`/`translate` (terpisah dari `transform`)
+   supaya tidak bentrok dengan kelas Tailwind seperti hover:rotate-90.
+   ========================================================= */
+
+html {
+  scroll-behavior: smooth;
+}
+
+/* Kursor jelas untuk semua elemen yang bisa diklik */
+:where(button, [role='button'], a[href], summary, select, label[for]):not(:disabled) {
+  cursor: pointer;
+}
+:where(button:disabled, [aria-disabled='true']) {
+  cursor: not-allowed;
+}
+
+/* Transisi halus bawaan (spesifisitas 0: kelas Tailwind tetap menang) */
+:where(button, [role='button'], a[href]) {
+  transition:
+    scale 0.12s ease,
+    translate 0.2s ease,
+    background-color 0.2s ease,
+    color 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.2s ease,
+    opacity 0.2s ease,
+    filter 0.2s ease;
+}
+
+/* Efek "tertekan" saat tombol diklik */
+button:active:not(:disabled),
+[role='button']:active:not([aria-disabled='true']) {
+  scale: 0.97;
+}
+
+/* Cincin fokus konsisten untuk pengguna keyboard */
+:where(button, a[href], [role='button'], summary):focus-visible {
+  outline: 2px solid #118ab2;
+  outline-offset: 2px;
+}
+
+/* ----- Animasi masuk ----- */
+@keyframes mentlify-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes mentlify-pop {
+  from {
+    opacity: 0;
+    scale: 0.96;
+    translate: 0 8px;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+    translate: 0 0;
+  }
+}
+
+@keyframes mentlify-rise {
+  from {
+    opacity: 0;
+    translate: 0 12px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+/* Pindah halaman: fade (hanya opacity agar elemen fixed tidak bergeser) */
+.page-enter {
+  animation: mentlify-fade 0.28s ease-out;
+}
+
+/* Modal: latar memudar, kotak dialog muncul membesar */
+[role='presentation'] {
+  animation: mentlify-fade 0.2s ease-out;
+}
+[role='dialog'] {
+  animation: mentlify-pop 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* Kartu/daftar yang muncul berurutan. Atur jeda lewat style={{ '--i': index }} */
+.rise-in {
+  /* `backwards` (bukan `both`) agar efek hover .card-lift tidak tertimpa setelah animasi selesai */
+  animation: mentlify-rise 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  animation-delay: calc(var(--i, 0) * 45ms);
+}
+
+/* Kartu yang terangkat sedikit saat di-hover */
+.card-lift {
+  transition:
+    translate 0.2s ease,
+    box-shadow 0.2s ease,
+    border-color 0.2s ease;
+}
+.card-lift:hover {
+  translate: 0 -3px;
+}
+
+/* Hormati pengguna yang mematikan animasi di perangkatnya */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *:not(.animate-spin) {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
