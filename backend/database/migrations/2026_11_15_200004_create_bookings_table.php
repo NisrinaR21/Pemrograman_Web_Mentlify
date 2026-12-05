@@ -15,28 +15,19 @@ return new class extends Migration
             $table->foreignId('topic_id')->nullable()->constrained('topics')->nullOnDelete();
             $table->string('note', 500)->nullable();
 
+$table->dateTime('start_at');
+$table->dateTime('end_at');
 
-
-
-$table->dateTime('start_at'); // UTC
-$table->dateTime('end_at');   // UTC
-
-            // menunggu, dikonfirmasi, berlangsung, selesai, ditolak, kedaluwarsa,
-            // dibatalkan_mentee, dibatalkan_mentor, sengketa
             $table->string('status')->default('menunggu');
 
-            // Pengunci slot: bernilai 1 selama booking aktif, NULL kalau sudah berakhir.
-            // NULL tidak dianggap sama oleh unique index, jadi slot bisa dipesan ulang setelah batal.
             $table->unsignedTinyInteger('active_slot')->nullable()->default(1);
             $table->unique(['mentor_id', 'start_at', 'active_slot'], 'bookings_slot_lock');
 
-            // Escrow
             $table->unsignedSmallInteger('price');
             $table->unsignedSmallInteger('escrow_main')->default(0);
             $table->unsignedSmallInteger('escrow_promo')->default(0);
-            $table->json('promo_allocations')->nullable(); // [{lot_id, amount}] urut FEFO
+            $table->json('promo_allocations')->nullable();
 
-            // Penyelesaian
             $table->unsignedSmallInteger('commission_main')->default(0);
             $table->unsignedSmallInteger('commission_promo')->default(0);
             $table->unsignedSmallInteger('earned_redeemable')->default(0);
@@ -44,9 +35,8 @@ $table->dateTime('end_at');   // UTC
             $table->unsignedSmallInteger('refunded_main')->default(0);
             $table->unsignedSmallInteger('refunded_promo')->default(0);
 
-            // Sesi
             $table->string('meeting_url', 300)->nullable();
-            $table->text('otp_encrypted')->nullable(); // AES-256-GCM
+            $table->text('otp_encrypted')->nullable();
             $table->unsignedTinyInteger('otp_attempts')->default(0);
             $table->timestamp('otp_locked_at')->nullable();
 

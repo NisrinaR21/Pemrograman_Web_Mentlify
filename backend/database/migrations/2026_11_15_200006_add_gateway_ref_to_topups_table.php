@@ -9,7 +9,7 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('topups', function (Blueprint $table) {
-            // ID kejadian dari penyedia pembayaran (webhook). Unik supaya kejadian yang sama tidak diproses dua kali.
+
             $table->string('gateway_ref', 100)->nullable()->unique();
         });
     }

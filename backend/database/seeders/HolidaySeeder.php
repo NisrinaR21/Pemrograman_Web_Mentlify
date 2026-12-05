@@ -5,10 +5,6 @@ namespace Database\Seeders;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 
-/**
- * Hanya libur nasional bertanggal tetap. Libur yang tanggalnya berubah tiap tahun
- * (Idulfitri, Iduladha, Waisak, Nyepi, dst.) harus ditambahkan super admin lewat POST /api/admin/holidays.
- */
 class HolidaySeeder extends Seeder
 {
     public function run(): void

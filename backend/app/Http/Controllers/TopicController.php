@@ -10,7 +10,7 @@ use Illuminate\Http\Request;
 
 class TopicController extends Controller
 {
-    // Daftar semua topik (publik).
+
     public function index(): JsonResponse
     {
         return response()->json(
@@ -18,7 +18,6 @@ class TopicController extends Controller
         );
     }
 
-    // Topik milik pengguna yang sedang login (mentor = keahlian, mentee = minat).
     public function mine(Request $request): JsonResponse
     {
         $profile = $this->profileFor($request->user());
@@ -39,11 +38,16 @@ class TopicController extends Controller
         }
 
         $data = $request->validate([
-            'topic_ids' => ['present', 'array'],
+            'topic_ids' => ['present', 'array', 'max:10'],
             'topic_ids.*' => ['integer', 'distinct', 'exists:topics,id'],
+        ], [
+            'topic_ids.max' => 'Maksimal 10 topik yang dapat dipilih.',
         ]);
 
         $profile->topics()->sync($data['topic_ids']);
+        if ($request->user()->role === 'mentor' && $request->user()->menteeProfile) {
+            $request->user()->menteeProfile->topics()->sync($data['topic_ids']);
+        }
         app(GamificationService::class)->syncMissions($request->user());
 
         return response()->json([

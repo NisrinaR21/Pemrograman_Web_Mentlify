@@ -10,10 +10,10 @@ return new class extends Migration
     {
         Schema::create('mentor_profiles', function (Blueprint $table) {
             $table->foreignId('user_id')->primary()->constrained()->cascadeOnDelete();
-            $table->string('mentor_type')->default('mahasiswa'); // mahasiswa / alumni
-            $table->string('verification_status')->default('menunggu'); // menunggu / disetujui / ditolak
+            $table->string('mentor_type')->default('mahasiswa');
+            $table->string('verification_status')->default('menunggu');
             $table->unsignedTinyInteger('submission_count')->default(0);
-            $table->unsignedSmallInteger('rate_per_session')->default(5); // 5-100 koin
+            $table->unsignedSmallInteger('rate_per_session')->default(5);
             $table->unsignedInteger('redeemable_balance')->default(0);
             $table->unsignedInteger('non_redeemable_balance')->default(0);
             $table->unsignedInteger('held_payout_balance')->default(0);

@@ -1,5 +1,4 @@
-// src/components/page06-profil/ProfilData.jsx
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
     User,
     Target,
@@ -12,7 +11,7 @@ import {
     ArrowUpRight,
 } from 'lucide-react';
 
-import { db, useDb, ringkasanMentor, DB_KEY, verifikasiPelamar } from '../../store/db.js';
+import { db, useDb, ringkasanMentor, verifikasiPelamar } from '../../store/db.js';
 import { useSession, refreshSessionProfile } from '../../api/session.js';
 import { tokenStore } from '../../api/client.js';
 import { getMe, listTopics, syncMyTopics, updateMenteeProfile, updateMentorProfile } from '../../api/profile.js';
@@ -113,12 +112,13 @@ function HeaderProfil({ userRole, onGantiRole, isEditing, hasToken }) {
     const session = useSession();
     const database = useDb();
     const verif = verifikasiPelamar(database, session?.email);
-    const sudahMentor = session?.mentorOk || verif?.status === 'disetujui';
+    const statusVerif = hasToken ? session?.verificationStatus : verif?.status;
+    const sudahMentor = Boolean(session?.mentorOk || statusVerif === 'disetujui');
     const teksStatus = {
         menunggu: 'Verifikasi mentor sedang ditinjau admin.',
         ditolak: 'Verifikasi ditolak. Kirim ulang berkas.',
-        terkunci: 'Verifikasi terkunci. Hubungi super admin.',
-    }[verif?.status] || 'Ingin jadi Mentor? Verifikasi dulu dengan CV dan dokumenmu.';
+        terkunci: 'Verifikasi terkunci. Hubungi System Administrator.',
+    }[statusVerif] || 'Ingin jadi Mentor? Verifikasi dulu dengan dokumenmu.';
     const daftarRole = [
         { id: 'mentor', label: 'Mentor' },
         { id: 'mentee', label: 'Mentee' },
@@ -136,8 +136,8 @@ function HeaderProfil({ userRole, onGantiRole, isEditing, hasToken }) {
                 </p>
             </div>
 
-            {!isEditing && !hasToken && (
-                <div className="flex items-center gap-3">
+            {!isEditing && (
+                <div className="flex flex-wrap items-center gap-3">
                     <span className="text-xs font-bold text-slate-500 tracking-wider uppercase">Mode Akun</span>
                     <div className="flex items-center rounded-full border border-accent bg-white p-1 shadow-sm">
                         {daftarRole.map((role) => {
@@ -159,7 +159,7 @@ function HeaderProfil({ userRole, onGantiRole, isEditing, hasToken }) {
                     </div>
                     {!sudahMentor && (
                         <Link
-                            to="/mentee/verifikasi-mentor"
+                            to={userRole === 'mentor' ? '/mentor/verifikasi' : '/mentee/verifikasi-mentor'}
                             className="rounded-full border border-secondary/40 bg-white px-3 py-1.5 text-xs font-bold text-secondary hover:bg-secondary/10"
                         >
                             {teksStatus}
@@ -210,7 +210,6 @@ function FormBiodata({ userRole, isEditing, onStartEdit, onEndEdit }) {
                 syncedAt: Date.now(),
             });
         } catch {
-            /* biarkan jika gagal sementara */
         } finally {
             setLoadingServer(false);
         }
@@ -235,10 +234,32 @@ function FormBiodata({ userRole, isEditing, onStartEdit, onEndEdit }) {
         : localProfil;
 
     const [draft, setDraft] = useState(profil);
+    const [selectedJurusan, setSelectedJurusan] = useState('');
     const [tampilInputTopik, setTampilInputTopik] = useState(false);
     const [topikBaru, setTopikBaru] = useState('');
     const [tersimpan, setTersimpan] = useState(false);
-    const [hasilSync, setHasilSync] = useState('');
+
+    const jurusanList = useMemo(() => {
+        const set = new Set(allTopics.map((t) => t.category).filter(Boolean));
+        return Array.from(set);
+    }, [allTopics]);
+
+    const activeJurusan =
+        selectedJurusan && jurusanList.includes(selectedJurusan)
+            ? selectedJurusan
+            : jurusanList.includes(draft.prodi)
+                ? draft.prodi
+                : jurusanList[0] || '';
+
+    const activeJurusanTopics = useMemo(
+        () => allTopics.filter((t) => t.category === activeJurusan),
+        [allTopics, activeJurusan]
+    );
+
+    const selectedTopicObjects = useMemo(() => {
+        const idSet = new Set(draft.topikIds || []);
+        return allTopics.filter((t) => idSet.has(t.id));
+    }, [allTopics, draft.topikIds]);
 
     useEffect(() => {
         if (!isEditing) {
@@ -248,8 +269,8 @@ function FormBiodata({ userRole, isEditing, onStartEdit, onEndEdit }) {
     }, [serverProfil, isEditing]);
 
     const formValid = hasToken
-        ? draft.nama.trim() !== '' && draft.prodi.trim() !== '' && Boolean(draft.avatarId) && draft.bio.trim() !== '' && (draft.topikIds?.length || 0) > 0
-        : draft.nama.trim() !== '' && draft.email.trim() !== '' && draft.prodi.trim() !== '';
+        ? draft.nama.trim() !== '' && (Boolean(profil.prodi) || draft.prodi.trim() !== '') && Boolean(draft.avatarId) && draft.bio.trim() !== '' && (draft.topikIds?.length || 0) > 0 && (draft.topikIds?.length || 0) <= 10
+        : draft.nama.trim() !== '' && draft.email.trim() !== '';
 
     const mulaiEdit = () => {
         setDraft(profil);
@@ -277,10 +298,12 @@ function FormBiodata({ userRole, isEditing, onStartEdit, onEndEdit }) {
             try {
                 const payload = {
                     name: draft.nama.trim(),
-                    prodi: draft.prodi.trim(),
                     avatar_id: Number(draft.avatarId),
                     bio: draft.bio.trim(),
                 };
+                if (!profil.prodi && draft.prodi.trim() !== '') {
+                    payload.prodi = draft.prodi.trim();
+                }
                 if (isMentor) {
                     payload.rate_per_session = Number(draft.ratePerSession || 15);
                     await updateMentorProfile(payload);
@@ -291,7 +314,6 @@ function FormBiodata({ userRole, isEditing, onStartEdit, onEndEdit }) {
                 await Promise.all([muatProfilServer(), refreshSessionProfile()]);
                 if (onEndEdit) onEndEdit();
                 setTersimpan(true);
-                setHasilSync('server');
                 setTimeout(() => setTersimpan(false), 6000);
             } catch (err) {
                 setSaveError(err?.message || 'Gagal menyimpan profil ke server.');
@@ -313,7 +335,6 @@ function FormBiodata({ userRole, isEditing, onStartEdit, onEndEdit }) {
         setTopikBaru('');
         if (onEndEdit) onEndEdit();
         setTersimpan(true);
-        setHasilSync('');
         setTimeout(() => setTersimpan(false), 6000);
     };
 
@@ -323,6 +344,9 @@ function FormBiodata({ userRole, isEditing, onStartEdit, onEndEdit }) {
         setDraft((prev) => {
             const ids = prev.topikIds || [];
             const exists = ids.includes(topic.id);
+            if (!exists && ids.length >= 10) {
+                return prev;
+            }
             const nextIds = exists ? ids.filter((id) => id !== topic.id) : [...ids, topic.id];
             const nextNames = allTopics.filter((t) => nextIds.includes(t.id)).map((t) => t.name);
             return { ...prev, topikIds: nextIds, topik: nextNames };
@@ -361,7 +385,6 @@ function FormBiodata({ userRole, isEditing, onStartEdit, onEndEdit }) {
                     <span className="rounded-full bg-secondary text-white px-3 py-1 text-xs font-semibold flex items-center gap-1 shadow-sm">
                         <CheckCircle2 size={14} />
                         Perubahan profil berhasil disimpan
-                        {hasilSync === 'server' && ' · tersinkron ke server'}
                     </span>
                 </div>
             )}
@@ -373,7 +396,6 @@ function FormBiodata({ userRole, isEditing, onStartEdit, onEndEdit }) {
             )}
 
             <div className="bg-white rounded-3xl border border-accent/70 shadow-sm overflow-hidden transition-all duration-200">
-                {/* ===== BANNER ATAS (HERO) ===== */}
                 <div className="relative bg-secondary text-white px-6 py-7 overflow-hidden">
                     <div className="absolute -top-20 -right-12 w-56 h-56 rounded-full border-[32px] border-white/10 pointer-events-none" />
 
@@ -427,13 +449,29 @@ function FormBiodata({ userRole, isEditing, onStartEdit, onEndEdit }) {
                                 </div>
                                 <div className={isMentor && hasToken ? '' : 'md:col-span-2'}>
                                     <label className="block text-xs font-semibold text-accent mb-1">Program Studi</label>
-                                    <input
-                                        type="text"
-                                        value={draft.prodi}
-                                        placeholder="Contoh: Teknik Informatika"
-                                        onChange={(e) => ubahField('prodi', e.target.value)}
-                                        className={kelasInputBanner}
-                                    />
+                                    {hasToken && !profil.prodi && jurusanList.length > 0 ? (
+                                        <select
+                                            value={draft.prodi}
+                                            onChange={(e) => ubahField('prodi', e.target.value)}
+                                            className={`${kelasInputBanner} text-primary`}
+                                        >
+                                            <option value="">Pilih program studi</option>
+                                            {jurusanList.map((j) => (
+                                                <option key={j} value={j}>
+                                                    {j}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    ) : (
+                                        <input
+                                            type="text"
+                                            value={draft.prodi}
+                                            disabled={!hasToken || Boolean(profil.prodi)}
+                                            onChange={(e) => ubahField('prodi', e.target.value)}
+                                            placeholder="Diatur saat pendaftaran"
+                                            className={`${kelasInputBanner} ${!hasToken || Boolean(profil.prodi) ? 'opacity-75 cursor-not-allowed' : ''}`}
+                                        />
+                                    )}
                                 </div>
                                 {isMentor && hasToken && (
                                     <div>
@@ -527,7 +565,6 @@ function FormBiodata({ userRole, isEditing, onStartEdit, onEndEdit }) {
                     )}
                 </div>
 
-                {/* ===== BIO SINGKAT ===== */}
                 <div className="px-6 py-6 border-b border-slate-100">
                     <JudulSeksi ikon={User} eyebrow="Tentang Saya" judul="Bio Singkat" />
 
@@ -552,7 +589,6 @@ function FormBiodata({ userRole, isEditing, onStartEdit, onEndEdit }) {
                     )}
                 </div>
 
-                {/* ===== TOPIK BIMBINGAN ===== */}
                 <div className="px-6 py-6">
                     <JudulSeksi
                         ikon={Target}
@@ -578,24 +614,93 @@ function FormBiodata({ userRole, isEditing, onStartEdit, onEndEdit }) {
                             )}
                         </div>
                     ) : hasToken ? (
-                        <div className="mt-4 flex flex-wrap gap-2">
-                            {allTopics.map((t) => {
-                                const aktif = (draft.topikIds || []).includes(t.id);
-                                return (
-                                    <button
-                                        key={t.id}
-                                        type="button"
-                                        onClick={() => toggleServerTopic(t)}
-                                        className={`rounded-full px-3.5 py-1.5 text-sm font-semibold inline-flex items-center gap-1.5 transition-all duration-200 ${aktif
-                                                ? 'bg-secondary text-white shadow-sm'
-                                                : 'border border-accent bg-lightBg text-primary hover:border-secondary'
-                                            }`}
+                        <div className="mt-4 space-y-4">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                <div className="flex-1">
+                                    <label htmlFor="profil-jurusan-minat" className="block text-xs font-bold text-primary mb-1">
+                                        Pilih Jurusan untuk Melihat Topik
+                                    </label>
+                                    <select
+                                        id="profil-jurusan-minat"
+                                        value={activeJurusan}
+                                        onChange={(e) => setSelectedJurusan(e.target.value)}
+                                        className="w-full rounded-xl border border-accent bg-lightBg px-3.5 py-2 text-sm font-medium text-primary focus:border-secondary focus:outline-none"
                                     >
-                                        {aktif && <Check size={14} />}
-                                        {t.name}
-                                    </button>
-                                );
-                            })}
+                                        {jurusanList.map((j) => (
+                                            <option key={j} value={j}>
+                                                {j}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                                <div className="shrink-0 sm:self-end">
+                                    <span
+                                        className={`inline-flex items-center rounded-full px-3.5 py-2 text-xs font-bold ${
+                                            selectedTopicObjects.length >= 10
+                                                ? 'bg-amber-100 text-amber-800'
+                                                : 'bg-lightBg text-secondary'
+                                        }`}
+                                    >
+                                        Dipilih: {selectedTopicObjects.length} / 10 topik
+                                    </span>
+                                </div>
+                            </div>
+
+                            {selectedTopicObjects.length > 0 && (
+                                <div className="rounded-xl bg-lightBg/70 border border-accent/60 p-3">
+                                    <p className="text-[11px] font-bold uppercase tracking-wider text-secondary mb-2">
+                                        Topik Terpilih ({selectedTopicObjects.length}/10)
+                                    </p>
+                                    <div className="flex flex-wrap gap-1.5">
+                                        {selectedTopicObjects.map((t) => (
+                                            <span
+                                                key={t.id}
+                                                className="rounded-full bg-secondary text-white px-3 py-1 text-xs font-semibold inline-flex items-center gap-1.5"
+                                            >
+                                                {t.name}
+                                                <button
+                                                    type="button"
+                                                    onClick={() => toggleServerTopic(t)}
+                                                    aria-label={`Hapus topik ${t.name}`}
+                                                    className="rounded-full hover:bg-white/20"
+                                                >
+                                                    <X size={12} />
+                                                </button>
+                                            </span>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+
+                            <div>
+                                <p className="text-xs font-semibold text-slate-500 mb-2">
+                                    Topik inti jurusan {activeJurusan}:
+                                </p>
+                                <div className="flex flex-wrap gap-2">
+                                    {activeJurusanTopics.map((t) => {
+                                        const aktif = (draft.topikIds || []).includes(t.id);
+                                        const penuh = !aktif && (draft.topikIds?.length || 0) >= 10;
+                                        return (
+                                            <button
+                                                key={t.id}
+                                                type="button"
+                                                disabled={penuh}
+                                                onClick={() => toggleServerTopic(t)}
+                                                className={`rounded-full px-3.5 py-1.5 text-sm font-semibold inline-flex items-center gap-1.5 transition-all duration-200 ${
+                                                    aktif
+                                                        ? 'bg-secondary text-white shadow-sm'
+                                                        : penuh
+                                                            ? 'border border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
+                                                            : 'border border-accent bg-lightBg text-primary hover:border-secondary'
+                                                }`}
+                                            >
+                                                {aktif && <Check size={14} />}
+                                                {t.name}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
                         </div>
                     ) : (
                         <>
@@ -656,27 +761,11 @@ function FormBiodata({ userRole, isEditing, onStartEdit, onEndEdit }) {
 
                     {isEditing && hasToken && !formValid && (
                         <p className="text-xs font-semibold text-amber-700 mt-3">
-                            Lengkapi Nama, Program Studi, Avatar, Bio, dan pilih minimal 1 topik agar dapat disimpan.
+                            Lengkapi Nama, Avatar, Bio, dan pilih minimal 1 topik agar dapat disimpan.
                         </p>
                     )}
 
                     <p className="text-xs text-slate-500 mt-4">Digunakan untuk rekomendasi sistem dan misi profil otomatis.</p>
-                </div>
-
-                {/* ===== LOKASI PENYIMPANAN ===== */}
-                <div className="px-6 py-4 bg-lightBg border-t border-slate-100 text-xs text-slate-600 space-y-1">
-                    <p className="font-bold text-primary">Di mana data profil ini tersimpan?</p>
-                    {hasToken ? (
-                        <p>
-                            <span className="font-semibold">Server Mentlify (Database MySQL):</span> Nama, prodi, avatar, bio, dan topik tersimpan di database server
-                            {profil.syncedAt ? ` · terakhir diperbarui ${new Date(profil.syncedAt).toLocaleString('id-ID')}.` : '.'}
-                        </p>
-                    ) : (
-                        <p>
-                            <span className="font-semibold">Perangkat ini (browser):</span> database Mentlify, kunci{' '}
-                            <code className="rounded bg-white px-1 py-0.5">{DB_KEY}</code> di Local Storage.
-                        </p>
-                    )}
                 </div>
             </div>
         </div>

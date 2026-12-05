@@ -6,10 +6,10 @@ use App\Models\User;
 use App\Notifications\PasswordResetNotification;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Validation\Rules\Password as PasswordRule;
 
-/** Langkah 19: lupa kata sandi. Respons forgot selalu sama supaya e-mail terdaftar tidak bisa ditebak. */
 class PasswordController extends Controller
 {
     public function forgot(Request $request): JsonResponse
@@ -25,14 +25,14 @@ class PasswordController extends Controller
             try {
                 $user->notify(new PasswordResetNotification($token, $user->email));
             } catch (\Throwable $e) {
-                // Gagal kirim e-mail tidak boleh membocorkan apakah akun ada.
+
                 report($e);
             }
         }
 
         return response()->json([
             'message' => 'Kalau e-mail itu terdaftar, tautan atur ulang kata sandi sudah dikirim.',
-            // Hanya di environment local, untuk tes tanpa membuka e-mail.
+
             'dev_reset_token' => app()->isLocal() ? $token : null,
         ]);
     }
@@ -53,7 +53,6 @@ class PasswordController extends Controller
                 $user->locked_until = null;
                 $user->save();
 
-                // Semua sesi lama dicabut setelah kata sandi diganti.
                 $user->tokens()->delete();
             }
         );
@@ -63,5 +62,37 @@ class PasswordController extends Controller
         }
 
         return response()->json(['message' => 'Kata sandi diganti. Silakan login dengan kata sandi baru.']);
+    }
+
+    public function update(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'current_password' => ['required', 'string'],
+            'password' => ['required', 'confirmed', PasswordRule::min(8)->mixedCase()->numbers()],
+        ], [
+            'current_password.required' => 'Kata sandi saat ini wajib diisi.',
+            'password.confirmed' => 'Konfirmasi kata sandi tidak cocok.',
+        ]);
+
+        $user = $request->user();
+
+        if (! Hash::check($data['current_password'], $user->password)) {
+            return response()->json([
+                'message' => 'Kata sandi saat ini tidak sesuai.',
+                'errors' => ['current_password' => ['Kata sandi saat ini tidak sesuai.']],
+            ], 422);
+        }
+
+        if (Hash::check($data['password'], $user->password)) {
+            return response()->json([
+                'message' => 'Kata sandi baru tidak boleh sama dengan kata sandi saat ini.',
+                'errors' => ['password' => ['Kata sandi baru tidak boleh sama dengan kata sandi saat ini.']],
+            ], 422);
+        }
+
+        $user->password = $data['password'];
+        $user->save();
+
+        return response()->json(['message' => 'Kata sandi berhasil diperbarui.']);
     }
 }

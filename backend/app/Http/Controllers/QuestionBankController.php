@@ -9,7 +9,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
-/** Bank soal milik mentor yang sudah disetujui (disesuaikan dengan topik pilihan mentor). */
 class QuestionBankController extends Controller
 {
     use HandlesRuleErrors;

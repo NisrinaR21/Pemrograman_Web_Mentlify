@@ -11,14 +11,14 @@ return new class extends Migration
         Schema::create('payouts', function (Blueprint $table) {
             $table->id();
             $table->unsignedBigInteger('mentor_id')->index();
-            $table->unsignedInteger('coins');       // koin yang dicairkan (hanya koin pendapatan)
-            $table->unsignedInteger('amount_idr');  // coins x kurs
-            $table->unsignedInteger('fee_idr');     // biaya administrasi 5%
-            $table->unsignedInteger('net_idr');     // yang ditransfer ke mentor
+            $table->unsignedInteger('coins');
+            $table->unsignedInteger('amount_idr');
+            $table->unsignedInteger('fee_idr');
+            $table->unsignedInteger('net_idr');
             $table->string('bank_name');
             $table->string('account_name');
             $table->string('account_number');
-            $table->string('status')->default('menunggu'); // menunggu / dibayar / ditolak
+            $table->string('status')->default('menunggu');
             $table->string('transfer_ref')->nullable();
             $table->text('review_note')->nullable();
             $table->unsignedBigInteger('reviewed_by')->nullable();

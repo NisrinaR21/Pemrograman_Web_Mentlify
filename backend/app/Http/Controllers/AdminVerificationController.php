@@ -6,6 +6,7 @@ use App\Models\MentorProfile;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Models\VerificationSubmission;
+use App\Support\EncryptedDocument;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -18,7 +19,6 @@ class AdminVerificationController extends Controller
     {
     }
 
-    /** Antrean pengajuan. Default: yang masih menunggu, terlama dulu. */
     public function index(Request $request): JsonResponse
     {
         $status = $request->query('status', 'menunggu');
@@ -50,14 +50,13 @@ class AdminVerificationController extends Controller
         return response()->json($query->paginate(20));
     }
 
-    /** Menampilkan berkas privat (hanya admin). */
     public function document(int $id): Response
     {
         $submission = VerificationSubmission::findOrFail($id);
 
         abort_unless(Storage::exists($submission->document_path), 404, 'Berkas tidak ditemukan.');
 
-        return Storage::response($submission->document_path);
+        return EncryptedDocument::decryptResponse($submission->document_path);
     }
 
     public function approve(Request $request, int $id): JsonResponse
@@ -100,9 +99,15 @@ class AdminVerificationController extends Controller
                 ->where('user_id', $submission->mentor_id)
                 ->update(['verification_status' => $result, 'updated_at' => now()]);
 
-            // Mentor yang disetujui otomatis mendapat profil mentee dan dompet (proposal 3.4.2).
             if ($result === 'disetujui') {
-                User::find($submission->mentor_id)?->menteeProfile()->firstOrCreate([]);
+                $target = User::find($submission->mentor_id);
+                if ($target) {
+                    if ($target->role === 'mentee') {
+                        $target->role = 'mentor';
+                        $target->save();
+                    }
+                    $target->menteeProfile()->firstOrCreate([]);
+                }
             }
 
             $this->audit->record(
@@ -127,10 +132,27 @@ class AdminVerificationController extends Controller
         };
     }
 
-    /**
-     * Super admin membuka kembali verifikasi mentor yang sudah 3 kali ditolak (batas 3 kali di proposal).
-     * Hitungan pengajuan di-reset dan mentor boleh mengunggah lagi.
-     */
+    public function lockedMentors(): JsonResponse
+    {
+        $rows = MentorProfile::query()
+            ->join('users', 'users.id', '=', 'mentor_profiles.user_id')
+            ->where('mentor_profiles.verification_status', 'ditolak')
+            ->where('mentor_profiles.submission_count', '>=', 3)
+            ->orderByDesc('mentor_profiles.updated_at')
+            ->get([
+                'mentor_profiles.user_id as id',
+                'users.name',
+                'users.email',
+                'users.prodi',
+                'users.campus',
+                'mentor_profiles.mentor_type',
+                'mentor_profiles.submission_count',
+                'mentor_profiles.updated_at',
+            ]);
+
+        return response()->json(['data' => $rows]);
+    }
+
     public function reopen(Request $request, int $mentorId): JsonResponse
     {
         $data = $request->validate([

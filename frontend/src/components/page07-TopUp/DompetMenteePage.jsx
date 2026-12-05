@@ -1,4 +1,3 @@
-// src/components/page07-dompet/DompetMenteePage.jsx
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import {
     Bell,
@@ -25,16 +24,10 @@ import {
     simulatePayTopup,
 } from "../../api/wallet.js";
 
-/* ------------------------------------------------------------------ */
-/*  Font styling (selaras dengan font-sans sistem Mentlify)            */
-/* ------------------------------------------------------------------ */
 const FONT_IMPORT = "";
 const HEAD_FONT = {};
 const BODY_FONT = {};
 
-/* ------------------------------------------------------------------ */
-/*  Data dummy                                                         */
-/* ------------------------------------------------------------------ */
 const KURS_PER_KOIN = 1000;
 
 const NAV_ITEMS = ["Dasbor", "Cari Mentor", "Jadwal Sesi", "Rating", "Profil"];
@@ -79,6 +72,28 @@ const FILTER_RIWAYAT = [
     "promo_kedaluwarsa",
 ];
 
+const LABEL_RIWAYAT = {
+    Semua: "Semua",
+    top_up: "Top-Up Koin",
+    bonus_promo: "Bonus Promo",
+    escrow_tahan: "Dana Sesi Ditahan",
+    escrow_kembali: "Pengembalian Dana",
+    pendapatan_sesi: "Pendapatan Sesi",
+    payout_berhasil: "Pencairan Berhasil",
+    payout_tahan: "Pencairan Ditahan",
+    payout_kembali: "Pencairan Dibatalkan",
+    promo_kedaluwarsa: "Promo Kedaluwarsa",
+    koreksi_admin: "Penyesuaian Admin",
+};
+
+const LABEL_SALDO = {
+    utama: "Koin Utama",
+    promo: "Koin Promo",
+    redeemable: "Saldo Dapat Dicairkan",
+    non_redeemable: "Pendapatan Promo",
+    "utama + promo": "Koin Utama + Promo",
+};
+
 const RIWAYAT = [
     { id: 1, waktu: "18 Mei 2026 • 19:00", jenis: "escrow_tahan", saldoJenis: "utama + promo", mutasi: -20, rupiah: 20000, sesudah: 117 },
     { id: 2, waktu: "16 Mei 2026 • 12:14", jenis: "bonus_promo", saldoJenis: "promo", mutasi: 15, rupiah: null, sesudah: 17 },
@@ -93,11 +108,8 @@ const SALDO_TOTAL = 117;
 const SALDO_PROMO = 17;
 const SALDO_UTAMA = SALDO_TOTAL - SALDO_PROMO;
 
-export const WAKTU_BAYAR_AWAL = 23 * 3600 + 45 * 60 + 10; // 23:45:10
+export const WAKTU_BAYAR_AWAL = 23 * 3600 + 45 * 60 + 10;
 
-/* ------------------------------------------------------------------ */
-/*  Helper                                                             */
-/* ------------------------------------------------------------------ */
 const formatRupiah = (angka) =>
     "Rp " + Number(angka).toLocaleString("id-ID");
 
@@ -109,8 +121,6 @@ const formatDetik = (total) => {
     return `${j}:${m}:${d}`;
 };
 
-/*  Sub-komponen: Banner Koin                                          */
-/* ------------------------------------------------------------------ */
 function BannerKoin({ onTopUp, totalSaldo = SALDO_TOTAL, mainSaldo = SALDO_UTAMA, promoSaldo = SALDO_PROMO, kurs = KURS_PER_KOIN }) {
     return (
         <section className="relative overflow-hidden bg-secondary text-white rounded-3xl p-8 shadow-sm">
@@ -122,7 +132,7 @@ function BannerKoin({ onTopUp, totalSaldo = SALDO_TOTAL, mainSaldo = SALDO_UTAMA
                         Dompet Koin Mentlify
                     </h1>
                     <p className="text-sm mt-4 text-white/90 leading-relaxed">
-                        Kelola saldo, lot promo FEFO, pembelian paket, dan seluruh mutasi transaksi dalam satu tempat.
+                        Kelola saldo, rincian koin promo, pembelian paket, dan seluruh mutasi transaksi dalam satu tempat.
                     </p>
 
                     <div className="flex flex-wrap items-center gap-3 mt-5" style={HEAD_FONT}>
@@ -167,9 +177,6 @@ function BannerKoin({ onTopUp, totalSaldo = SALDO_TOTAL, mainSaldo = SALDO_UTAMA
     );
 }
 
-/* ------------------------------------------------------------------ */
-/*  Sub-komponen: Urutan Pemakaian Koin Promo (FEFO)                   */
-/* ------------------------------------------------------------------ */
 function UrutanPromo({ promoSaldo = SALDO_PROMO, promoLots = LOT_PROMO }) {
     return (
         <section className="bg-white rounded-2xl border border-accent/70 p-5 shadow-sm">
@@ -235,9 +242,6 @@ function UrutanPromo({ promoSaldo = SALDO_PROMO, promoLots = LOT_PROMO }) {
     );
 }
 
-/* ------------------------------------------------------------------ */
-/*  Sub-komponen: Paket Top-Up                                         */
-/* ------------------------------------------------------------------ */
 export function PaketTopUp({ paketTerpilih, onBeli, sectionRef, packages = PAKET_LIST }) {
     return (
         <section
@@ -247,13 +251,13 @@ export function PaketTopUp({ paketTerpilih, onBeli, sectionRef, packages = PAKET
             <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                     <p className="text-[11px] font-bold text-secondary tracking-wider uppercase" style={HEAD_FONT}>
-                        TopUpPackage
+                        Pilihan Paket Top-Up
                     </p>
                     <h2 className="text-xl md:text-2xl font-bold text-primary mt-1" style={HEAD_FONT}>
                         Pilih Paket Top-Up
                     </h2>
                     <p className="text-sm text-slate-500 mt-2">
-                        Bonus masuk sebagai Koin Promo dan digunakan dengan aturan FEFO.
+                        Bonus masuk sebagai Koin Promo dan dipakai otomatis mulai dari yang paling cepat kedaluwarsa.
                     </p>
                 </div>
                 <span
@@ -324,14 +328,11 @@ export function PaketTopUp({ paketTerpilih, onBeli, sectionRef, packages = PAKET
     );
 }
 
-/* ------------------------------------------------------------------ */
-/*  Sub-komponen: Tabel Riwayat Transaksi (Ledger)                     */
-/* ------------------------------------------------------------------ */
-function TabelRiwayat({ data, filterAktif, onFilter }) {
+export function TabelRiwayat({ data, filterAktif, onFilter }) {
     return (
         <section className="bg-white rounded-2xl border border-accent/70 p-5 shadow-sm">
             <p className="text-[11px] font-bold text-secondary tracking-wider uppercase" style={HEAD_FONT}>
-                Append-only Ledger
+                Catatan Transaksi
             </p>
             <h2 className="text-xl md:text-2xl font-bold text-primary mt-1" style={HEAD_FONT}>
                 Riwayat Transaksi
@@ -340,7 +341,6 @@ function TabelRiwayat({ data, filterAktif, onFilter }) {
                 Catatan tidak dapat diubah atau dihapus setelah dibuat.
             </p>
 
-            {/* Pill filter */}
             <div className="flex flex-wrap gap-2 mt-4" style={HEAD_FONT}>
                 {FILTER_RIWAYAT.map((f) => {
                     const aktif = filterAktif === f;
@@ -355,13 +355,12 @@ function TabelRiwayat({ data, filterAktif, onFilter }) {
                                     : "rounded-full border border-accent bg-white text-secondary hover:bg-slate-50 font-semibold px-4 py-1.5 text-sm transition-all duration-200"
                             }
                         >
-                            {f}
+                            {LABEL_RIWAYAT[f] || f}
                         </button>
                     );
                 })}
             </div>
 
-            {/* Tabel */}
             <div className="mt-4 overflow-x-auto rounded-xl border border-accent/50">
                 <table className="w-full min-w-[760px] text-sm text-left">
                     <thead>
@@ -388,10 +387,10 @@ function TabelRiwayat({ data, filterAktif, onFilter }) {
                                             className="rounded-full bg-lightBg text-secondary text-xs font-bold px-3 py-1"
                                             style={HEAD_FONT}
                                         >
-                                            {baris.jenis}
+                                            {LABEL_RIWAYAT[baris.jenis] || baris.jenis}
                                         </span>
                                     </td>
-                                    <td className="px-5 py-3.5 text-slate-700">{baris.saldoJenis}</td>
+                                    <td className="px-5 py-3.5 text-slate-700">{LABEL_SALDO[baris.saldoJenis] || baris.saldoJenis}</td>
                                     <td
                                         className={`px-5 py-3.5 font-bold ${masuk ? "text-secondary" : "text-red-600"}`}
                                         style={HEAD_FONT}
@@ -427,9 +426,6 @@ function TabelRiwayat({ data, filterAktif, onFilter }) {
     );
 }
 
-/* ------------------------------------------------------------------ */
-/*  Sub-komponen: Modal Invoice Pending                                */
-/* ------------------------------------------------------------------ */
 export function ModalInvoice({ paket, sisaDetik, status, onTutup, onLanjutBayar, orderNoLabel, errorMsg }) {
     const kedaluwarsa = sisaDetik <= 0;
     const diproses = status === "redirect";
@@ -444,12 +440,12 @@ export function ModalInvoice({ paket, sisaDetik, status, onTutup, onLanjutBayar,
     }, [onTutup]);
 
     const badge = kedaluwarsa
-        ? { teks: "Payment: expired", kelas: "bg-red-500 text-white", titik: "bg-white" }
+        ? { teks: "Status: Kedaluwarsa", kelas: "bg-red-500 text-white", titik: "bg-white" }
         : berhasil
-            ? { teks: "Payment: berhasil", kelas: "bg-emerald-600 text-white", titik: "bg-white" }
+            ? { teks: "Status: Berhasil", kelas: "bg-emerald-600 text-white", titik: "bg-white" }
             : diproses
-                ? { teks: "Payment: diproses", kelas: "bg-secondary text-white", titik: "bg-white" }
-                : { teks: "Payment: pending", kelas: "bg-amber-100 text-amber-800", titik: "bg-amber-500" };
+                ? { teks: "Status: Diproses", kelas: "bg-secondary text-white", titik: "bg-white" }
+                : { teks: "Status: Menunggu Pembayaran", kelas: "bg-amber-100 text-amber-800", titik: "bg-amber-500" };
 
     return (
         <div
@@ -575,9 +571,6 @@ export function ModalInvoice({ paket, sisaDetik, status, onTutup, onLanjutBayar,
     );
 }
 
-/* ------------------------------------------------------------------ */
-/*  Halaman utama                                                      */
-/* ------------------------------------------------------------------ */
 const SOURCE_LABELS = {
     refund: "Pengembalian (Refund)",
     misi: "Bonus Misi",
@@ -586,7 +579,7 @@ const SOURCE_LABELS = {
     bonus_promo: "Bonus Promo",
 };
 
-function formatTxWaktu(iso) {
+export function formatTxWaktu(iso) {
     if (!iso) return "-";
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return String(iso);
@@ -601,7 +594,7 @@ export default function DompetMenteePage() {
     const [topupAktif, setTopupAktif] = useState(null);
     const [modalTerbuka, setModalTerbuka] = useState(false);
     const [sisaDetik, setSisaDetik] = useState(WAKTU_BAYAR_AWAL);
-    const [statusBayar, setStatusBayar] = useState("pending"); // pending | redirect | paid
+    const [statusBayar, setStatusBayar] = useState("pending");
     const [errorBayar, setErrorBayar] = useState("");
     const [filterAktif, setFilterAktif] = useState("Semua");
     const [riwayatKosong, setRiwayatKosong] = useState(false);
@@ -644,7 +637,6 @@ export default function DompetMenteePage() {
                 }))
             );
         } catch {
-            // Biarkan tampilan aman jika jaringan sementara bermasalah
         }
     }, []);
 
@@ -652,7 +644,6 @@ export default function DompetMenteePage() {
         loadWalletAll();
     }, [loadWalletAll]);
 
-    // Timer hitung mundur saat modal terbuka
     useEffect(() => {
         if (!modalTerbuka) return undefined;
         const timer = setInterval(() => {

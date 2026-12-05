@@ -10,10 +10,7 @@ use Illuminate\Support\Facades\DB;
 
 class WalletService
 {
-    /**
-     * Menghanguskan lot promo yang sudah lewat masa aktifnya.
-     * Dipanggil saat dompet dibuka, jadi tidak perlu scheduler.
-     */
+
     public function expireLots(int $userId): void
     {
         DB::transaction(function () use ($userId) {
@@ -57,11 +54,6 @@ class WalletService
         });
     }
 
-    /**
-     * Menyelesaikan pembayaran top-up. Aman dipanggil dua kali: pembayaran kedua ditolak.
-     *
-     * @return string success | not_found | already_paid | expired
-     */
     public function settleTopup(int $topupId, ?int $userId, bool $allowExpired = false, ?string $gatewayRef = null): string
     {
         return DB::transaction(function () use ($topupId, $userId, $allowExpired, $gatewayRef) {
@@ -78,7 +70,6 @@ class WalletService
                 return 'already_paid';
             }
 
-            // Webhook: uang sudah diterima penyedia pembayaran, jadi invoice yang lewat batas tetap dikreditkan.
             $lapsed = $topup->expires_at->isPast() && ! $allowExpired;
 
             if (! in_array($topup->status, $allowExpired ? ['pending', 'expired'] : ['pending'], true) || $lapsed) {

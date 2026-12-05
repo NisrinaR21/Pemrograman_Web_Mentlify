@@ -1,25 +1,7 @@
-// "Database" bersama Mentlify untuk seluruh halaman.
-//
-// Kenapa ada file ini: sebelumnya tiap halaman menyimpan data tiruannya sendiri di state
-// komponen (hilang saat pindah halaman, tidak saling tahu). Akibatnya EXP tidak bertambah,
-// sesi yang ditolak tidak hilang, ulasan baru tidak masuk riwayat, dll.
-//
-// Sekarang semuanya hidup di SATU tempat:
-//   - disimpan permanen di localStorage browser, kunci: "mentlify_db_v2"
-//   - semua komponen membaca lewat useDb() dan mengubah lewat fungsi di bawah (db.*)
-//   - perubahan langsung terlihat di semua halaman dan semua tab browser
-//
-// Untuk mengosongkan data demo: db.reset() atau hapus kunci di DevTools > Application > Local Storage.
-
 import { useEffect, useState, useSyncExternalStore } from 'react';
 
 export const DB_KEY = 'mentlify_db_v2';
 
-/* ------------------------------------------------------------------ */
-/* Identitas demo                                                       */
-/* ------------------------------------------------------------------ */
-// Satu akun demo yang bisa berganti peran. Sesi dengan menteeId === ME_ID tampil di sisi Mentee,
-// sesi dengan mentorId === ME_ID tampil di sisi Mentor.
 export const ME_ID = 'me';
 export const ME = { id: ME_ID, nama: 'Nadine Amalia', prodi: 'Teknik Informatika' };
 
@@ -29,9 +11,6 @@ const DAY = 24 * HOUR;
 
 export const HARGA_SESI_DEFAULT = 20;
 
-/* ------------------------------------------------------------------ */
-/* Waktu & format                                                       */
-/* ------------------------------------------------------------------ */
 const HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 const BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
 const BULAN_PENDEK = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
@@ -55,7 +34,6 @@ export function tanggalPendek(ms) {
     return { day: String(d.getDate()), month: BULAN_PENDEK[d.getMonth()] };
 }
 
-/** "Hari ini • 15:00 WIB", "Besok • 19:00 WIB", "Senin, 30 November 2026 • 19:00 WIB" */
 export function jadwalTeks(startAt, now = Date.now()) {
     const d = new Date(startAt);
     const n = new Date(now);
@@ -71,7 +49,6 @@ export function rentangJamTeks(startAt, durationMin = 60) {
     return `${jamTeks(startAt)} - ${jamTeks(startAt + durationMin * MIN)} WIB`;
 }
 
-/** Sisa waktu manusiawi: "4 jam 10 menit", "25 menit", "2 hari 3 jam". */
 export function sisaWaktuTeks(targetMs, now = Date.now()) {
     const selisih = targetMs - now;
     if (selisih <= 0) return null;
@@ -93,11 +70,6 @@ export function tanggalRelatif(ms, now = Date.now()) {
     return tanggalPanjang(ms);
 }
 
-/* ------------------------------------------------------------------ */
-/* Aturan bisnis sesi (turunan murni dari data, bukan disimpan)         */
-/* ------------------------------------------------------------------ */
-
-/** Refund pembatalan oleh mentee, dihitung dari sisa waktu NYATA menuju sesi. */
 export function hitungRefund(session, now = Date.now()) {
     const sisaJam = (session.startAt - now) / HOUR;
     const harga = session.escrow ?? HARGA_SESI_DEFAULT;
@@ -106,13 +78,11 @@ export function hitungRefund(session, now = Date.now()) {
     if (sisaJam >= 24) { persen = 100; kondisi = '24'; }
     else if (sisaJam >= 6) { persen = 50; kondisi = '6-24'; }
     else { persen = 0; kondisi = '6'; }
-    // Pengajuan yang belum dikonfirmasi mentor selalu refund penuh: mentor belum menyanggupi.
     if (session.status === 'menunggu') { persen = 100; }
     const refund = Math.ceil((harga * persen) / 100);
     return { persen, kondisi, refund, biaya: harga - refund, sisaJam };
 }
 
-/** Status tampilan: sesi yang sudah lewat waktunya & belum dikonfirmasi dianggap kedaluwarsa. */
 export function statusEfektif(session, now = Date.now()) {
     if (session.status === 'menunggu' && session.respondBy && now > session.respondBy) return 'kedaluwarsa';
     return session.status;
@@ -121,18 +91,11 @@ export function statusEfektif(session, now = Date.now()) {
 export const STATUS_AKTIF = ['menunggu', 'dikonfirmasi'];
 export const STATUS_RIWAYAT = ['selesai', 'ditolak', 'dibatalkan', 'kedaluwarsa'];
 
-/** Tombol "Buka Ruang Sesi" aktif H-15 menit sampai sesi berakhir. */
 export function ruangSesiTerbuka(session, now = Date.now()) {
     if (session.status !== 'dikonfirmasi') return false;
     return now >= session.startAt - 15 * MIN && now <= session.startAt + session.durationMin * MIN;
 }
 
-/* ------------------------------------------------------------------ */
-/* Data awal                                                            */
-/* ------------------------------------------------------------------ */
-
-// Daftar mentor sebagai "database mentor". Dipakai Cari Mentor & sesi.
-// (Cari Mentor memperkaya dengan ikon/warna di sisi tampilan.)
 export const MENTORS = [
     { id: 1, nama: 'David Bowie', prodi: 'Desain Produk', respons: 'Rata-rata merespons < 1 jam' },
     { id: 2, nama: 'Kelly Victor', prodi: 'Desain Komunikasi Visual', respons: 'Rata-rata merespons < 2 jam' },
@@ -151,7 +114,6 @@ export const MENTORS = [
     { id: 15, nama: 'Yoga Pratama', prodi: 'Pendidikan Matematika', respons: 'Rata-rata merespons < 4 jam' },
 ];
 
-// Calon mentee yang mengajukan sesi ke akun demo saat berperan sebagai mentor.
 const MENTEES = [
     { id: 'm-raka', nama: 'Raka Pradipta', prodi: 'Teknik Informatika', email: 'raka.pradipta@umrah.ac.id' },
     { id: 'm-farhan', nama: 'Farhan Akbar', prodi: 'Pendidikan Matematika', email: 'farhan.akbar@umrah.ac.id' },
@@ -179,14 +141,9 @@ function mentorById(id) {
     return MENTORS.find((m) => m.id === id);
 }
 
-/**
- * Sesi contoh. Semua waktu dihitung relatif terhadap "sekarang" saat data pertama dibuat,
- * jadi jadwal, sisa waktu respons, dan refund selalu masuk akal.
- */
 function buatSesiAwal(now) {
     const s = [];
 
-    /* ---------- Sisi MENTEE (akun demo sebagai mentee) ---------- */
     const mentee = (o) => ({
         menteeId: ME_ID,
         menteeNama: ME.nama,
@@ -203,7 +160,6 @@ function buatSesiAwal(now) {
         return { mentorId: id, mentorNama: m.nama, mentorProdi: m.prodi, mentorRespons: m.respons };
     };
 
-    // Sesi 15 menit lagi: ruang sesi langsung terbuka (menggantikan tombol "simulasi H-15").
     s.push(mentee({
         id: 'bk-1001', ...mDb(3), topik: 'Pemrograman Web Lanjut', status: 'dikonfirmasi',
         startAt: now + 14 * MIN, meetLink: 'https://meet.google.com/rpd-webl-ank', respondBy: now - 4 * HOUR,
@@ -242,7 +198,6 @@ function buatSesiAwal(now) {
         cancelledBy: 'mentee', cancelNote: 'Refund 100% telah diproses', createdAt: now - 10 * DAY, online: false,
     }));
 
-    /* ---------- Sisi MENTOR (akun demo sebagai mentor) ---------- */
     const mentor = (o) => {
         const m = menteeById(o.menteeId);
         return {
@@ -318,7 +273,6 @@ function ulasanAwal(now) {
             rating: 5, text: 'Sesi penulisan ilmiah berjalan jelas dan sesuai topik yang saya butuhkan.',
             createdAt: now - 12 * DAY, status: 'normal',
         },
-        // Ulasan yang diterima akun demo saat menjadi mentor
         {
             id: 'rv-m1', sessionId: 'bk-1970', direction: 'mentee->me',
             mentorId: ME_ID, mentorNama: ME.nama, menteeNama: 'Farhan Akbar',
@@ -367,11 +321,9 @@ function buatDbAwal() {
         gamification: {
             missions: MISI_AWAL,
             chestClaimed: false,
-            // Hasil kuis per id kuis: { correct, total, xp, at }
             quizResults: {},
-            // XP lain yang tercatat dari aktivitas: [{ id, label, xp, at }]
             xpLog: [],
-            activeDays: [], // 'YYYY-MM-DD' hari saat mentee beraktivitas (untuk streak)
+            activeDays: [],
         },
         profiles: { mentor: { ...PROFIL_AWAL }, mentee: { ...PROFIL_AWAL } },
         availability: { mentor: null },
@@ -381,9 +333,6 @@ function buatDbAwal() {
     };
 }
 
-/* ------------------------------------------------------------------ */
-/* Mesin penyimpanan                                                    */
-/* ------------------------------------------------------------------ */
 let state = null;
 const listeners = new Set();
 
@@ -393,7 +342,6 @@ function bacaStorage() {
         if (!raw) return null;
         const parsed = JSON.parse(raw);
         if (!parsed || parsed.version !== 2 || !Array.isArray(parsed.sessions)) return null;
-        // Data dari versi sebelumnya: lengkapi notifikasi berperan & dompet.
         const notifLama = !Array.isArray(parsed.notifications) || parsed.notifications.some((x) => !x.role);
         if (notifLama) parsed.notifications = notifAwal(Date.now());
         if (!Array.isArray(parsed.verifications)) parsed.verifications = verifikasiAwal(Date.now());
@@ -409,7 +357,7 @@ function tulisStorage(next) {
         localStorage.setItem(DB_KEY, JSON.stringify(next));
         return true;
     } catch {
-        return false; // penyimpanan penuh/diblokir: data tetap hidup di memori selama tab terbuka
+        return false;
     }
 }
 
@@ -434,7 +382,6 @@ function subscribe(listener) {
     return () => listeners.delete(listener);
 }
 
-// Sinkron antar tab: bila tab lain mengubah data, ikut diperbarui.
 if (typeof window !== 'undefined') {
     window.addEventListener('storage', (e) => {
         if (e.key !== DB_KEY) return;
@@ -446,17 +393,14 @@ if (typeof window !== 'undefined') {
     });
 }
 
-/** Hook: baca seluruh isi database (otomatis render ulang saat berubah). */
 export function useDb() {
     return useSyncExternalStore(subscribe, init, init);
 }
 
-/** Baca sekali tanpa langganan (untuk handler event). */
 export function getDb() {
     return init();
 }
 
-/** Hook jam: render ulang tiap `ms` supaya hitung mundur & status "H-15 menit" selalu akurat. */
 export function useNow(ms = 30000) {
     const [now, setNow] = useState(() => Date.now());
     useEffect(() => {
@@ -466,10 +410,6 @@ export function useNow(ms = 30000) {
     return now;
 }
 
-/* ------------------------------------------------------------------ */
-/* Notifikasi sederhana (opsional dipakai UI)                           */
-/* ------------------------------------------------------------------ */
-// Setiap notifikasi milik satu peran ('mentee' | 'mentor') dan punya status sudah dibaca / belum.
 function tambahNotif(s, role, icon, title, detail = '') {
     const item = { id: newId('nt'), role, icon, title, detail, at: Date.now(), read: false };
     return { ...s, notifications: [item, ...(s.notifications || [])].slice(0, 60) };
@@ -489,13 +429,6 @@ function notifAwal(now) {
     ];
 }
 
-
-/* ------------------------------------------------------------------ */
-/* VERIFIKASI MENTOR                                                    */
-/* Pengajuan jadi Mentor (CV, KTM/ijazah, dll.) masuk ke sini dan       */
-/* tampil di antrean Admin Verifikator. Berkasnya disimpan di          */
-/* IndexedDB (lihat api/fileStore.js); di sini hanya metadata berkas.   */
-/* ------------------------------------------------------------------ */
 export const BATAS_PENGAJUAN_VERIFIKASI = 3;
 
 const WARNA_AVATAR = ['#F4694C', '#E91E8C', '#2F5FD0', '#1F8A70', '#8E5BD9', '#D9822B', '#0E9AA7', '#C0392B'];
@@ -542,19 +475,16 @@ function verifikasiAwal(now) {
     ];
 }
 
-/** Pengajuan verifikasi terakhir milik satu email (atau undefined). */
 export function verifikasiPelamar(database, email) {
     if (!email) return undefined;
     const e = String(email).toLowerCase();
     return (database.verifications || []).find((x) => x.applicantEmail.toLowerCase() === e);
 }
 
-/** true bila email tersebut sudah disetujui admin verifikator sebagai Mentor. */
 export function mentorTerverifikasi(database, email) {
     return verifikasiPelamar(database, email)?.status === 'disetujui';
 }
 
-/** Saldo koin mentee = koin awal dikurangi koin yang sedang ditahan (escrow) / terpakai di sesinya. */
 export const SALDO_AWAL_MENTEE = 60;
 function koinTerpakai(sessions) {
     return sessions
@@ -563,16 +493,13 @@ function koinTerpakai(sessions) {
             const harga = x.escrow ?? HARGA_SESI_DEFAULT;
             if (x.status === 'menunggu' || x.status === 'dikonfirmasi' || x.status === 'selesai') return total + harga;
             if (x.status === 'dibatalkan') return total + Math.max(0, harga - (x.refund ?? 0));
-            return total; // ditolak / kedaluwarsa: refund penuh
+            return total;
         }, 0);
 }
 export function saldoMentee(database) {
     return (database.wallet?.koinAwal ?? 0) - koinTerpakai(database.sessions);
 }
 
-/* ------------------------------------------------------------------ */
-/* Gamifikasi (XP)                                                      */
-/* ------------------------------------------------------------------ */
 export const XP_PER_LEVEL = 100;
 export const CHEST_BONUS_XP = 10;
 export const XP_SESI_SELESAI = 25;
@@ -583,7 +510,6 @@ const kunciHari = (ms) => {
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 };
 
-/** Total XP + level + streak, dihitung dari data (satu sumber kebenaran). */
 export function hitungGamifikasi(db) {
     const g = db.gamification;
     const missionXp = g.missions.filter((m) => m.claimed).reduce((a, m) => a + m.xp, 0);
@@ -592,7 +518,6 @@ export function hitungGamifikasi(db) {
     const logXp = g.xpLog.reduce((a, l) => a + l.xp, 0);
     const totalXp = missionXp + quizXp + chestXp + logXp;
 
-    // Streak: hari beruntun berakhir hari ini atau kemarin.
     const hari = new Set(g.activeDays);
     let streak = 0;
     let cursor = Date.now();
@@ -619,9 +544,6 @@ function tandaiAktif(g) {
     return g.activeDays.includes(k) ? g : { ...g, activeDays: [...g.activeDays, k].slice(-60) };
 }
 
-/* ------------------------------------------------------------------ */
-/* Aksi: sesi                                                           */
-/* ------------------------------------------------------------------ */
 function ubahSesi(id, fn, buatNotif) {
     commit((s) => {
         const idx = s.sessions.findIndex((x) => x.id === id);
@@ -639,12 +561,10 @@ function ubahSesi(id, fn, buatNotif) {
 }
 
 export const db = {
-    /** Mentee mengajukan sesi baru ke mentor (dari Cari Mentor). */
     bookSession({ mentorId, topik, startAt, durationMin = 60, harga }) {
         const m = mentorById(mentorId);
         const id = newId('bk');
         const now = Date.now();
-        // Mentor wajib merespons paling lambat 24 jam, atau paling lambat 2 jam sebelum sesi.
         const respondBy = Math.max(now + 30 * MIN, Math.min(now + 24 * HOUR, startAt - 2 * HOUR));
         commit((s) => {
             const sesi = {
@@ -672,7 +592,6 @@ export const db = {
         return id;
     },
 
-    /** Mentor menerima & mengunci jadwal dengan tautan pertemuan. */
     acceptSession(id, meetLink) {
         ubahSesi(
             id,
@@ -681,7 +600,6 @@ export const db = {
         );
     },
 
-    /** Mentor menolak: sesi keluar dari daftar aktif, escrow dikembalikan 100% ke mentee. */
     rejectSession(id, reason = '') {
         ubahSesi(
             id,
@@ -693,7 +611,6 @@ export const db = {
         );
     },
 
-    /** Pembatalan. by: 'mentee' | 'mentor'. Mentor membatalkan = refund 100%. */
     cancelSession(id, by, reason = '') {
         ubahSesi(
             id,
@@ -715,7 +632,6 @@ export const db = {
                 };
             },
             (x) => {
-                // Pihak lawan yang menerima kabar pembatalan.
                 if (by === 'mentor' && x.menteeId === ME_ID) {
                     return { role: 'mentee', icon: 'koin', title: `Sesi ${x.topik} dibatalkan mentor`, detail: `Refund ${x.refund} koin sudah dikembalikan ke saldomu.` };
                 }
@@ -730,7 +646,6 @@ export const db = {
         );
     },
 
-    /** Pengajuan yang tidak dijawab mentor sampai batas waktunya otomatis kedaluwarsa (refund 100%). */
     sweepExpired() {
         const now = Date.now();
         commit((s) => {
@@ -748,7 +663,6 @@ export const db = {
         });
     },
 
-    /** Simulasi respons mentor pada pengajuan mentee (hanya untuk demo sisi mentee). */
     simulateMentorReply(id, accept) {
         if (accept) {
             const kode = Math.random().toString(36).slice(2, 5) + '-' + Math.random().toString(36).slice(2, 6) + '-' + Math.random().toString(36).slice(2, 5);
@@ -758,7 +672,6 @@ export const db = {
         }
     },
 
-    /** Sesi dianggap selesai (mis. setelah check-in/OTP). Mentee mendapat XP. */
     completeSession(id) {
         commit((s) => {
             const idx = s.sessions.findIndex((x) => x.id === id);
@@ -786,7 +699,6 @@ export const db = {
         });
     },
 
-    /** Catat kehadiran (OTP/tombol "Saya sudah hadir"). */
     markAttended(id) {
         ubahSesi(id, (x) => (x.hadir ? x : { ...x, hadir: true, hadirAt: Date.now() }));
         commit((s) => ({ ...s, gamification: tandaiAktif(s.gamification) }));
@@ -796,8 +708,6 @@ export const db = {
         ubahSesi(id, (x) => (x.status === 'dikonfirmasi' ? { ...x, noShowReported: true, noShowAt: Date.now() } : x));
     },
 
-    /* ------------------------------ ulasan ------------------------------ */
-    /** Mentee memberi ulasan pada sesi selesai. Masuk riwayat & memberi XP. */
     addReview({ sessionId, rating, text }) {
         commit((s) => {
             const sesi = s.sessions.find((x) => x.id === sessionId);
@@ -834,7 +744,6 @@ export const db = {
         }));
     },
 
-    /* ----------------------------- gamifikasi ---------------------------- */
     claimMission(id) {
         commit((s) => {
             const g = s.gamification;
@@ -862,7 +771,6 @@ export const db = {
         });
     },
 
-    /** Simpan hasil kuis (sekali per kuis). XP langsung masuk total. */
     saveQuizResult(quizId, res) {
         commit((s) => {
             const g = s.gamification;
@@ -881,8 +789,6 @@ export const db = {
         }));
     },
 
-    /* ------------------------------- profil ------------------------------ */
-    /** Simpan profil (mentor atau mentee) ke database lokal. */
     saveProfile(role, data) {
         const key = role === 'mentor' ? 'mentor' : 'mentee';
         commit((s) => ({
@@ -903,12 +809,6 @@ export const db = {
         commit((s) => ({ ...s, availability: { ...s.availability, mentor: slots } }));
     },
 
-    /* ------------------------ verifikasi mentor ------------------------ */
-
-    /**
-     * Calon mentor mengirim berkas (CV, KTM/ijazah, dll.). Pengajuan masuk ke antrean Admin Verifikator.
-     * Mengembalikan { ok, error?, id? }.
-     */
     submitVerification(data) {
         const email = String(data.applicantEmail || '').trim();
         if (!email) return { ok: false, error: 'Email pemohon tidak diketahui.' };
@@ -917,7 +817,7 @@ export const db = {
             if (ada.status === 'menunggu') return { ok: false, error: 'Pengajuanmu masih menunggu tinjauan admin.' };
             if (ada.status === 'disetujui') return { ok: false, error: 'Akunmu sudah terverifikasi sebagai Mentor.' };
             if (ada.status === 'terkunci' || ada.rejectCount >= BATAS_PENGAJUAN_VERIFIKASI) {
-                return { ok: false, error: 'Batas pengajuan habis. Hanya super admin yang dapat membukanya kembali.' };
+                return { ok: false, error: 'Batas pengajuan habis. Hanya System Administrator yang dapat membukanya kembali.' };
             }
         }
         const id = ada?.id ?? newId('vr');
@@ -946,14 +846,13 @@ export const db = {
             const list = ada ? s.verifications.map((x) => (x.id === id ? rekam : x)) : [rekam, ...s.verifications];
             let next = { ...s, verifications: list };
             if (rekam.applicantIsMe) {
-                next = tambahNotif(next, 'mentee', 'kalender', 'Berkas verifikasi mentor terkirim', 'Admin verifikator akan meninjau CV dan dokumenmu.');
+                next = tambahNotif(next, 'mentee', 'kalender', 'Berkas verifikasi mentor terkirim', 'Mentor Verifier akan meninjau CV dan dokumenmu.');
             }
             return next;
         });
         return { ok: true, id };
     },
 
-    /** Keputusan Admin Verifikator: aksi 'setuju' | 'tolak'. Tolak ke-3 mengunci pengajuan. */
     reviewVerification(id, aksi, catatan = '', reviewer = '') {
         commit((s) => {
             const x = s.verifications.find((v) => v.id === id);
@@ -982,7 +881,7 @@ export const db = {
                     baru.status === 'disetujui'
                         ? 'Selamat! Kamu kini bisa beralih ke mode Mentor di halaman Profil.'
                         : baru.status === 'terkunci'
-                        ? `Ditolak ke-${baru.rejectCount}: ${catatan}. Pengajuan terkunci sampai dibuka super admin.`
+                        ? `Ditolak ke-${baru.rejectCount}: ${catatan}. Pengajuan terkunci sampai dibuka System Administrator.`
                         : `Catatan admin: ${catatan}. Kamu bisa mengirim ulang berkas.`,
                 );
             }
@@ -990,22 +889,19 @@ export const db = {
         });
     },
 
-    /** Super admin membuka kembali pengajuan yang terkunci setelah 3 kali ditolak. */
     reopenVerification(id, reviewer = '') {
         commit((s) => {
             const x = s.verifications.find((v) => v.id === id);
             if (!x || x.status !== 'terkunci') return s;
-            const baru = { ...x, status: 'ditolak', rejectCount: 0, catatan: 'Dibuka kembali oleh super admin. Silakan kirim ulang berkas.', reviewedBy: reviewer, reviewedAt: Date.now() };
+            const baru = { ...x, status: 'ditolak', rejectCount: 0, catatan: 'Dibuka kembali oleh System Administrator. Silakan kirim ulang berkas.', reviewedBy: reviewer, reviewedAt: Date.now() };
             return { ...s, verifications: s.verifications.map((v) => (v.id === id ? baru : v)) };
         });
     },
 
-    /* ---------------------------- notifikasi ---------------------------- */
     markNotifRead(id) {
         commit((s) => ({ ...s, notifications: s.notifications.map((n) => (n.id === id ? { ...n, read: true } : n)) }));
     },
 
-    /** Tandai semua notifikasi milik satu peran sudah dibaca (titik merah di lonceng hilang). */
     markAllNotifRead(role) {
         commit((s) => {
             if (!s.notifications.some((n) => n.role === role && !n.read)) return s;
@@ -1013,7 +909,6 @@ export const db = {
         });
     },
 
-    /** Kembalikan semua data demo ke kondisi awal. */
     reset() {
         state = buatDbAwal();
         tulisStorage(state);
@@ -1021,9 +916,6 @@ export const db = {
     },
 };
 
-/* ------------------------------------------------------------------ */
-/* Selektor praktis                                                     */
-/* ------------------------------------------------------------------ */
 export function sesiUntukPeran(database, role) {
     const peran = role === 'mentor' ? 'mentor' : 'mentee';
     const daftar = database.sessions.filter((x) => (peran === 'mentor' ? x.mentorId === ME_ID : x.menteeId === ME_ID));
@@ -1036,7 +928,6 @@ export function sesiSelesaiBelumDiulas(database) {
         .sort((a, b) => b.startAt - a.startAt);
 }
 
-/** Sesi paling relevan untuk "Jadwal Hari Ini": yang dikonfirmasi & terdekat (hari ini). */
 export function sesiHariIni(database, role, now = Date.now()) {
     const hariIni = new Date(now);
     return sesiUntukPeran(database, role).filter((x) => {

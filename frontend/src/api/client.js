@@ -1,7 +1,3 @@
-// Klien API Mentlify: satu pintu untuk semua pemanggilan ke backend Laravel.
-// Dalam pengembangan, permintaan /api diteruskan oleh proxy Vite (lihat vite.config.js),
-// jadi tidak perlu mengatur CORS. Untuk produksi, isi VITE_API_URL di file .env.
-
 const BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
 const TOKEN_KEY = 'mentlify_token';
 
@@ -10,10 +6,10 @@ export const tokenStore = {
     try { return localStorage.getItem(TOKEN_KEY); } catch { return null; }
   },
   set(token) {
-    try { localStorage.setItem(TOKEN_KEY, token); } catch { /* penyimpanan tidak tersedia */ }
+    try { localStorage.setItem(TOKEN_KEY, token); } catch { }
   },
   clear() {
-    try { localStorage.removeItem(TOKEN_KEY); } catch { /* abaikan */ }
+    try { localStorage.removeItem(TOKEN_KEY); } catch { }
   },
 };
 
@@ -59,7 +55,7 @@ export async function api(path, { method = 'GET', body, query, auth = true } = {
 
   let payload;
   if (body instanceof FormData) {
-    payload = body; // browser mengisi Content-Type + boundary sendiri
+    payload = body;
   } else if (body !== undefined) {
     headers['Content-Type'] = 'application/json';
     payload = JSON.stringify(body);

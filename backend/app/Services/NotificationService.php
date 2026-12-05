@@ -2,14 +2,32 @@
 
 namespace App\Services;
 
+use App\Models\User;
+use App\Notifications\TransactionalNotification;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 
-/**
- * Notifikasi di dalam aplikasi (langkah 18). Gagal mengirim notifikasi tidak boleh
- * membatalkan transaksi utama, jadi semua error ditelan dan dilaporkan ke log.
- */
 class NotificationService
 {
+    private const EMAILABLE_TYPES = [
+        'booking_baru',
+        'booking_dikonfirmasi',
+        'booking_ditolak',
+        'booking_dibatalkan',
+        'sesi_selesai',
+        'pengingat_sesi',
+        'sengketa_dibuka',
+        'sengketa_baru',
+        'sengketa_diputus',
+        'payout_baru',
+        'payout_dibayar',
+        'payout_ditolak',
+        'koreksi_saldo',
+        'akun_sanksi',
+        'tiket_baru',
+        'tiket_dibalas',
+    ];
+
     public function send(?int $userId, string $type, string $title, string $body, array $data = []): void
     {
         if (! $userId) {
@@ -28,9 +46,10 @@ class NotificationService
         } catch (\Throwable $e) {
             report($e);
         }
+
+        $this->sendTransactionalEmail((int) $userId, $type, $title, $body);
     }
 
-    /** Kirim ke semua akun aktif dengan peran tertentu (misalnya admin_sengketa). */
     public function sendToRole(string $role, string $type, string $title, string $body, array $data = []): void
     {
         try {
@@ -44,5 +63,44 @@ class NotificationService
         foreach ($ids as $id) {
             $this->send((int) $id, $type, $title, $body, $data);
         }
+    }
+
+    private function sendTransactionalEmail(int $userId, string $type, string $title, string $body): void
+    {
+        if (! in_array($type, self::EMAILABLE_TYPES, true)) {
+            return;
+        }
+
+        try {
+            $user = User::find($userId);
+            if (! $user || empty($user->email) || str_ends_with(strtolower($user->email), '.invalid')) {
+                return;
+            }
+
+            $baseUrl = rtrim((string) config('mentlify.frontend_url', 'http://localhost:5173'), '/');
+            $targetPath = $this->resolveActionPath($user->role, $type);
+
+            Notification::send(
+                $user,
+                new TransactionalNotification($title, $body, 'Buka Mentlify', $baseUrl.$targetPath)
+            );
+        } catch (\Throwable $e) {
+            report($e);
+        }
+    }
+
+    private function resolveActionPath(string $role, string $type): string
+    {
+        if (str_starts_with($type, 'payout_')) {
+            return $role === 'admin_keuangan' ? '/admin/keuangan' : '/mentor/dompet';
+        }
+        if (str_starts_with($type, 'sengketa_') || str_starts_with($type, 'tiket_')) {
+            return $role === 'admin_sengketa' ? '/admin/sengketa' : ($role === 'mentor' ? '/mentor/jadwal-sesi' : '/mentee/jadwal-sesi');
+        }
+        if ($type === 'koreksi_saldo') {
+            return $role === 'mentor' ? '/mentor/dompet' : '/mentee/dompet';
+        }
+
+        return $role === 'mentor' ? '/mentor/jadwal-sesi' : '/mentee/jadwal-sesi';
     }
 }

@@ -8,7 +8,6 @@ use App\Models\User;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 
-/** Langkah 16: ulasan sesi dan moderasi. Rating mentor dihitung hanya dari ulasan yang tampil. */
 class ReviewService
 {
     public function __construct(private AuditLogger $audit, private NotificationService $notify)
@@ -59,7 +58,6 @@ class ReviewService
         }
     }
 
-    /** Moderasi: sembunyikan ulasan (catatan wajib) atau tampilkan kembali. */
     public function moderate(User $admin, int $id, string $status, ?string $note): object
     {
         return DB::transaction(function () use ($admin, $id, $status, $note) {
@@ -93,13 +91,29 @@ class ReviewService
                 $this->notify->send((int) $r->mentee_id, 'ulasan_disembunyikan', 'Ulasanmu disembunyikan', 'Ulasan untuk sesi #'.$r->booking_id.' disembunyikan oleh admin.', [
                     'review_id' => $id,
                 ]);
+
+                $hiddenCount = DB::table('reviews')
+                    ->where('mentee_id', $r->mentee_id)
+                    ->where('status', 'disembunyikan')
+                    ->count();
+
+                if ($hiddenCount >= 3 && ! DB::table('account_reviews')->where('user_id', $r->mentee_id)->where('trigger_type', 'ulasan_melanggar')->where('status', 'terbuka')->exists()) {
+                    $now = now();
+                    DB::table('account_reviews')->insert([
+                        'user_id' => $r->mentee_id,
+                        'trigger_type' => 'ulasan_melanggar',
+                        'status' => 'terbuka',
+                        'summary' => $hiddenCount.' ulasan mentee disembunyikan oleh admin karena melanggar ketentuan.',
+                        'created_at' => $now,
+                        'updated_at' => $now,
+                    ]);
+                }
             }
 
             return DB::table('reviews')->find($id);
         });
     }
 
-    /** Hitung ulang rating_avg dan rating_count mentor dari ulasan yang tampil. */
     public function recalculate(int $mentorId): void
     {
         $agg = DB::table('reviews')->where('mentor_id', $mentorId)->where('status', 'tampil')
@@ -112,6 +126,8 @@ class ReviewService
             'rating_avg' => $count > 0 ? round((float) $agg->a, 2) : 0,
             'updated_at' => now(),
         ]);
+
+        app(BadgeService::class)->evaluate($mentorId);
     }
 
     public function present(object $r, bool $withMentee = true): array
@@ -122,6 +138,9 @@ class ReviewService
             'rating' => (int) $r->rating,
             'comment' => $r->comment,
             'status' => $r->status,
+            'reported' => ! empty($r->reported_at),
+            'reported_at' => $this->iso($r->reported_at ?? null),
+            'report_reason' => $r->report_reason ?? null,
             'created_at' => $this->iso($r->created_at),
         ];
 
@@ -133,7 +152,6 @@ class ReviewService
         return $out;
     }
 
-    /** "Farhan Akbar" menjadi "Farhan A." supaya nama lengkap mentee tidak tampil di ulasan publik. */
     private function shortName(string $name): string
     {
         $parts = preg_split('/\s+/', trim($name)) ?: [];

@@ -11,11 +11,11 @@ return new class extends Migration
         Schema::create('availabilities', function (Blueprint $table) {
             $table->id();
             $table->foreignId('mentor_id')->constrained('mentor_profiles', 'user_id')->cascadeOnDelete();
-            $table->unsignedTinyInteger('day_of_week'); // 1 = Senin ... 7 = Minggu
-            $table->time('start_time'); // menit harus 00 (divalidasi di aplikasi)
+            $table->unsignedTinyInteger('day_of_week');
+            $table->time('start_time');
             $table->time('end_time');
             $table->boolean('is_recurring')->default(true);
-            $table->string('timezone', 4)->default('WIB'); // WIB / WITA / WIT
+            $table->string('timezone', 4)->default('WIB');
             $table->timestamps();
 
             $table->index(['mentor_id', 'day_of_week']);

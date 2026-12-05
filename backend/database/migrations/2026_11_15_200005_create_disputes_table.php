@@ -8,12 +8,12 @@ return new class extends Migration
 {
     public function up(): void
     {
-        // Kerangka awal. Alur lengkap sengketa (SLA 3 hari kerja, putusan) dibuat di langkah 14-15.
+
         Schema::create('disputes', function (Blueprint $table) {
             $table->id();
             $table->foreignId('booking_id')->constrained('bookings')->cascadeOnDelete();
             $table->foreignId('opened_by')->nullable()->constrained('users')->nullOnDelete();
-            $table->string('reason'); // otp_terkunci, mentor_tidak_hadir, ...
+            $table->string('reason');
             $table->string('status')->default('terbuka');
             $table->timestamp('sla_due_at')->nullable();
             $table->timestamps();

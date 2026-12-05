@@ -10,7 +10,6 @@ export default function RatingPage({ userRole = 'mentee' }) {
     return (
         <div className="min-h-[calc(100vh-72px)] bg-lightBg flex flex-col font-sans">
             <div className="px-4 sm:px-8 py-8 w-full max-w-6xl mx-auto">
-                {/* Tombol Kembali di kiri (selaras semua page) */}
                 <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
                     <button
                         type="button"
@@ -41,7 +40,6 @@ export default function RatingPage({ userRole = 'mentee' }) {
                     </p>
                 </div>
 
-                {/* AREA RENDER KOMPONEN UTAMA */}
                 {role === 'mentee' ? (
                     <RatingMentee />
                 ) : (

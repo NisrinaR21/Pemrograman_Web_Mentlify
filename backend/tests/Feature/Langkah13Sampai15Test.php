@@ -21,8 +21,6 @@ class Langkah13Sampai15Test extends TestCase
 {
     use RefreshDatabase;
 
-    // ------------------------------------------------------------ pembantu
-
     private function user(string $email, string $role, bool $wallet = true): User
     {
         $u = new User();
@@ -81,7 +79,6 @@ class Langkah13Sampai15Test extends TestCase
         return ['main' => $p->main_balance, 'promo' => $p->promo_balance];
     }
 
-    /** Mentor + mentee baru, booking dibuat (dan dikonfirmasi). Mengembalikan [mentor, mentee, id, start]. */
     private function scenario(string $tag, int $price = 20, bool $confirm = true, int $main = 100, int $promo = 0): array
     {
         $mentor = $this->mentor("m$tag@umrah.ac.id", $price);
@@ -114,7 +111,6 @@ class Langkah13Sampai15Test extends TestCase
         return ['redeemable' => (int) $m->redeemable_balance, 'non' => (int) $m->non_redeemable_balance];
     }
 
-    /** Mentee melapor mentor tidak hadir pada start + 16 menit. Mengembalikan id sengketa. */
     private function report(User $mentee, int $id, Carbon $start): int
     {
         $this->travelTo($start->copy()->addMinutes(16));
@@ -124,11 +120,9 @@ class Langkah13Sampai15Test extends TestCase
             ->assertCreated()->json('dispute_id');
     }
 
-    // ------------------------------------------------------------ 13: pembatalan mentee
-
     public function test_mentee_batal_refund_bertingkat_100_50_0(): void
     {
-        // [jam sebelum sesi dalam menit, persen refund yang diharapkan, saldo mentee akhir (tarif 20, saldo awal 100)]
+
         $kasus = [
             'tepat24jam' => [24 * 60, 100, 100],
             'lebih24jam' => [30 * 60, 100, 100],
@@ -145,7 +139,6 @@ class Langkah13Sampai15Test extends TestCase
             $this->travelTo($start->copy()->subMinutes($menit));
             Sanctum::actingAs($mentee);
 
-            // Pratinjau persen refund tersedia di detail booking.
             $this->getJson("/api/bookings/$id")->assertOk()
                 ->assertJsonPath('booking.can_cancel', true)
                 ->assertJsonPath('booking.cancel_refund_percent', $persen);
@@ -172,7 +165,7 @@ class Langkah13Sampai15Test extends TestCase
 
     public function test_refund_sebagian_dibulatkan_ke_bawah_per_jenis_koin_dan_sisa_tetap_di_platform(): void
     {
-        // Tarif 17 = 12 koin promo + 5 koin utama. Refund 50%: promo 6, utama 2 (floor 2,5).
+
         [, $mentee, $id, $start] = $this->scenario('bulat', 17, true, 100, 12);
         $this->assertSame(['main' => 95, 'promo' => 0], $this->balance($mentee));
 
@@ -192,18 +185,15 @@ class Langkah13Sampai15Test extends TestCase
     {
         [$mentor, $mentee, $id, $start] = $this->scenario('aturan');
 
-        // Orang lain tidak bisa membatalkan.
         Sanctum::actingAs($this->user('lain@umrah.ac.id', 'mentee'));
         $this->postJson("/api/bookings/$id/cancel")->assertStatus(404);
 
-        // Setelah sesi dimulai tidak bisa dibatalkan.
         $this->travelTo($start->copy()->addMinute());
         Sanctum::actingAs($mentee);
         $this->postJson("/api/bookings/$id/cancel")->assertStatus(422)->assertJsonPath('code', 'sesi_sudah_mulai');
         $this->getJson("/api/bookings/$id")->assertJsonPath('booking.can_cancel', false);
         $this->travelBack();
 
-        // Sudah dibatalkan: tidak bisa dibatalkan lagi dan koin tidak bertambah dua kali.
         $this->travelTo($start->copy()->subHours(30));
         Sanctum::actingAs($mentee);
         $this->postJson("/api/bookings/$id/cancel")->assertOk();
@@ -225,11 +215,9 @@ class Langkah13Sampai15Test extends TestCase
         $this->postJson('/api/bookings', ['mentor_id' => $mentor->id, 'start_at' => $start->format('Y-m-d\TH:i:s\Z')])->assertCreated();
     }
 
-    // ------------------------------------------------------------ 13: pembatalan mentor
-
     public function test_mentor_batal_refund_100_dan_pelanggaran_hanya_jika_kurang_6_jam(): void
     {
-        // 10 jam sebelum: tanpa pelanggaran
+
         [$mentor, $mentee, $id, $start] = $this->scenario('mb1');
         $this->travelTo($start->copy()->subHours(10));
         Sanctum::actingAs($mentor);
@@ -241,7 +229,6 @@ class Langkah13Sampai15Test extends TestCase
         $this->assertSame(0, DB::table('mentor_violations')->where('mentor_id', $mentor->id)->count());
         $this->travelBack();
 
-        // 5 jam sebelum: refund tetap 100%, tetapi dicatat sebagai pelanggaran
         [$mentor2, $mentee2, $id2, $start2] = $this->scenario('mb2');
         $this->travelTo($start2->copy()->subHours(5));
         Sanctum::actingAs($mentor2);
@@ -251,7 +238,6 @@ class Langkah13Sampai15Test extends TestCase
         $this->assertSame(100, $this->balance($mentee2)['main']);
         $this->assertDatabaseHas('mentor_violations', ['mentor_id' => $mentor2->id, 'booking_id' => $id2, 'type' => 'batal_mepet']);
 
-        // Mentor melihat riwayat pelanggarannya sendiri
         $this->getJson('/api/mentor/violations')->assertOk()
             ->assertJsonPath('total', 1)->assertJsonPath('violations.0.type', 'batal_mepet');
     }
@@ -267,18 +253,14 @@ class Langkah13Sampai15Test extends TestCase
         $this->postJson("/api/bookings/$id/cancel")->assertStatus(422)->assertJsonPath('code', 'sesi_sudah_mulai');
     }
 
-    // ------------------------------------------------------------ 13/14: sesi menggantung
-
     public function test_sesi_tanpa_checkin_dan_tanpa_laporan_ditutup_dan_refund_penuh(): void
     {
         [$mentor, $mentee, $id, $start] = $this->scenario('gantung');
 
-        // Masih di dalam jendela lapor (sampai 15 menit setelah selesai): belum ditutup.
         $this->travelTo($start->copy()->addMinutes(70));
         Sanctum::actingAs($mentee);
         $this->getJson("/api/bookings/$id")->assertJsonPath('booking.status', 'dikonfirmasi');
 
-        // Lewat jendela: kedaluwarsa, refund 100%, tanpa pelanggaran mentor.
         $this->travelTo($start->copy()->addMinutes(76));
         $this->getJson("/api/bookings/$id")->assertOk()
             ->assertJsonPath('booking.status', 'kedaluwarsa')->assertJsonPath('booking.refund.main', 20);
@@ -287,40 +269,32 @@ class Langkah13Sampai15Test extends TestCase
         $this->assertSame(['redeemable' => 0, 'non' => 0], $this->mentorEarned($mentor));
     }
 
-    // ------------------------------------------------------------ 14: lapor mentor tidak hadir
-
     public function test_lapor_mentor_tidak_hadir_jendela_waktu_dan_validasi(): void
     {
         [$mentor, $mentee, $id, $start] = $this->scenario('lapor');
         Sanctum::actingAs($mentee);
 
-        // Sebelum 15 menit setelah mulai: belum aktif.
         $this->travelTo($start->copy()->addMinutes(14));
         $this->getJson("/api/bookings/$id")->assertJsonPath('booking.can_report_no_show', false);
         $this->postJson("/api/bookings/$id/report-no-show", ['description' => 'Mentor belum datang juga.'])
             ->assertStatus(422)->assertJsonPath('code', 'belum_waktunya');
 
-        // Aktif mulai 15 menit setelah mulai.
         $this->travelTo($start->copy()->addMinutes(15));
         $this->getJson("/api/bookings/$id")->assertJsonPath('booking.can_report_no_show', true);
 
-        // Penjelasan wajib dan minimal 10 karakter.
         $this->postJson("/api/bookings/$id/report-no-show", [])->assertStatus(422);
         $this->postJson("/api/bookings/$id/report-no-show", ['description' => 'pendek'])->assertStatus(422);
 
-        // Mentor tidak bisa melapor dirinya sendiri; orang lain pun tidak.
         Sanctum::actingAs($mentor);
         $this->postJson("/api/bookings/$id/report-no-show", ['description' => 'Mentor tidak hadir ya.'])->assertStatus(404);
         Sanctum::actingAs($this->user('lain@umrah.ac.id', 'mentee'));
         $this->postJson("/api/bookings/$id/report-no-show", ['description' => 'Bukan booking saya.'])->assertStatus(404);
 
-        // Sah: booking jadi sengketa, koin tetap ditahan.
         Sanctum::actingAs($mentee);
         $this->postJson("/api/bookings/$id/report-no-show", ['description' => 'Mentor tidak muncul sampai 15 menit.'])
             ->assertCreated()->assertJsonPath('booking.status', 'sengketa');
         $this->assertSame(80, $this->balance($mentee)['main']);
 
-        // Laporan kedua ditolak.
         $this->postJson("/api/bookings/$id/report-no-show", ['description' => 'Lapor lagi untuk kedua kali.'])
             ->assertStatus(409)->assertJsonPath('code', 'status_salah');
     }
@@ -330,11 +304,9 @@ class Langkah13Sampai15Test extends TestCase
         [, $mentee, $id, $start] = $this->scenario('batas');
         Sanctum::actingAs($mentee);
 
-        // Tepat 15 menit setelah selesai masih boleh.
         $this->travelTo($start->copy()->addMinutes(75));
         $this->getJson("/api/bookings/$id")->assertJsonPath('booking.can_report_no_show', true);
 
-        // Lewat 15 menit: ditolak (dan sesinya sudah ditutup sebagai kedaluwarsa oleh langkah penyelesaian).
         $this->travelBack();
         [, $mentee2, $id2, $start2] = $this->scenario('batas2');
         $this->travelTo($start2->copy()->addMinutes(76));
@@ -357,32 +329,25 @@ class Langkah13Sampai15Test extends TestCase
         $this->postJson("/api/bookings/$id/report-no-show", ['description' => 'Check-in tetapi tidak mengajar.'])
             ->assertCreated()->assertJsonPath('booking.status', 'sengketa');
 
-        // Koin tidak dicairkan ke mentor selama sengketa, bahkan setelah jendela lapor lewat.
         $this->travelTo($start->copy()->addMinutes(200));
         $this->getJson("/api/bookings/$id")->assertJsonPath('booking.status', 'sengketa');
         $this->assertSame(['redeemable' => 0, 'non' => 0], $this->mentorEarned($mentor));
     }
 
-    // ------------------------------------------------------------ 14: SLA hari kerja WIB
-
     public function test_sla_3_hari_kerja_wib_melewati_akhir_pekan_dan_libur(): void
     {
         $sla = app(SlaService::class);
 
-        // Jumat 13 Nov 2026 10:00 WIB (03:00 UTC) -> Senin, Selasa, Rabu: Rabu 18 Nov 10:00 WIB
         $jumat = Carbon::parse('2026-11-13 03:00:00', 'UTC');
         $this->assertSame('2026-11-18 03:00:00', $sla->addWorkingDays($jumat, 3)->format('Y-m-d H:i:s'));
         $this->assertSame('2026-11-17 03:00:00', $sla->addWorkingDays($jumat, 2)->format('Y-m-d H:i:s'));
 
-        // Dibuka hari Minggu: hitungan mulai Senin.
         $minggu = Carbon::parse('2026-11-15 03:00:00', 'UTC');
         $this->assertSame('2026-11-18 03:00:00', $sla->addWorkingDays($minggu, 3)->format('Y-m-d H:i:s'));
 
-        // Jumat 20:00 UTC = Sabtu 03:00 WIB: dihitung sebagai Sabtu, jatuh Rabu 03:00 WIB (= Selasa 20:00 UTC).
         $sabtuWib = Carbon::parse('2026-11-13 20:00:00', 'UTC');
         $this->assertSame('2026-11-17 20:00:00', $sla->addWorkingDays($sabtuWib, 3)->format('Y-m-d H:i:s'));
 
-        // Senin 16 Nov libur: Selasa, Rabu, Kamis.
         DB::table('holidays')->insert(['date' => '2026-11-16', 'name' => 'Libur uji', 'created_at' => now(), 'updated_at' => now()]);
         $this->assertSame('2026-11-19 03:00:00', $sla->addWorkingDays($jumat, 3)->format('Y-m-d H:i:s'));
     }
@@ -426,11 +391,9 @@ class Langkah13Sampai15Test extends TestCase
         $admin = $this->admin('admin_sengketa');
         Sanctum::actingAs($admin);
 
-        // Sebelum waktunya: belum ada pengingat.
         $this->getJson('/api/admin/disputes')->assertOk();
         $this->assertNull(DB::table('disputes')->find($did)->reminded_at);
 
-        // Setelah hari kerja ke-2: dicatat sekali walau daftar dibuka berkali-kali.
         $this->travelTo(Carbon::parse(DB::table('disputes')->find($did)->reminder_due_at, 'UTC')->addMinute());
         $this->getJson('/api/admin/disputes')->assertOk();
         $this->getJson('/api/admin/disputes')->assertOk();
@@ -441,15 +404,12 @@ class Langkah13Sampai15Test extends TestCase
         $this->assertTrue(app(AuditLogger::class)->verify()['valid']);
     }
 
-    // ------------------------------------------------------------ 14: klarifikasi dan akses
-
     public function test_klarifikasi_para_pihak_dan_isolasi_sengketa(): void
     {
         [$mentor, $mentee, $id, $start] = $this->scenario('klar');
         $did = $this->report($mentee, $id, $start);
         $slaAwal = DB::table('disputes')->find($did)->sla_due_at;
 
-        // Mentee dan mentor sama-sama bisa melihat dan menulis klarifikasi.
         Sanctum::actingAs($mentee);
         $this->getJson("/api/disputes/$did")->assertOk()->assertJsonPath('dispute.your_role', 'mentee')->assertJsonPath('dispute.booking.status', 'sengketa');
         $this->postJson("/api/disputes/$did/notes", ['body' => 'Ini tangkapan layar jam perangkat saya.'])->assertCreated();
@@ -460,10 +420,8 @@ class Langkah13Sampai15Test extends TestCase
         $this->postJson("/api/disputes/$did/notes", ['body' => 'Saya menunggu di tautan sejak awal.'])->assertCreated()
             ->assertJsonCount(2, 'notes');
 
-        // Klarifikasi tidak menghentikan SLA.
         $this->assertSame($slaAwal, DB::table('disputes')->find($did)->sla_due_at);
 
-        // Orang di luar sengketa: 404, bukan 403.
         Sanctum::actingAs($this->user('lain@umrah.ac.id', 'mentee'));
         $this->getJson("/api/disputes/$did")->assertStatus(404);
         $this->postJson("/api/disputes/$did/notes", ['body' => 'Saya ikut campur.'])->assertStatus(404);
@@ -473,11 +431,9 @@ class Langkah13Sampai15Test extends TestCase
         $this->getJson('/api/disputes')->assertOk()->assertJsonCount(1, 'data');
     }
 
-    // ------------------------------------------------------------ 15: admin sengketa
-
     public function test_hanya_admin_sengketa_yang_boleh_memutus(): void
     {
-        // Tanpa login (dicek sebelum ada pengguna yang login)
+
         $this->postJson('/api/admin/disputes/1/decision', [])->assertUnauthorized();
         $this->getJson('/api/admin/disputes')->assertUnauthorized();
 
@@ -485,7 +441,6 @@ class Langkah13Sampai15Test extends TestCase
         $did = $this->report($mentee, $id, $start);
         $body = ['decision' => 'tolak', 'note' => 'Bukti tidak mencukupi untuk pelanggaran.'];
 
-        // Peran lain
         foreach (['admin_verifikator', 'admin_keuangan'] as $role) {
             Sanctum::actingAs($this->admin($role));
             $this->getJson('/api/admin/disputes')->assertStatus(403);
@@ -495,7 +450,6 @@ class Langkah13Sampai15Test extends TestCase
         Sanctum::actingAs($mentee);
         $this->getJson('/api/admin/disputes')->assertStatus(403);
 
-        // Super admin boleh melihat, tidak boleh memutus (pemisahan tugas dengan payout).
         Sanctum::actingAs($this->admin('super_admin'));
         $this->getJson('/api/admin/disputes')->assertOk();
         $this->getJson("/api/admin/disputes/$did")->assertOk();
@@ -522,14 +476,13 @@ class Langkah13Sampai15Test extends TestCase
         $this->assertArrayNotHasKey('otp', $detail['booking']);
         $this->assertGreaterThan(0, $detail['sla_remaining_seconds']);
 
-        // Lewat SLA: ditandai terlambat dan muncul di filter overdue.
         $this->travelTo(Carbon::parse($detail['sla_due_at'])->addHour());
         $this->getJson('/api/admin/disputes?overdue=1')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.overdue', true);
     }
 
     public function test_putusan_refund_penuh_mentor_tidak_hadir(): void
     {
-        // Tarif 20 = 10 promo + 10 utama.
+
         [$mentor, $mentee, $id, $start] = $this->scenario('rp', 20, true, 100, 10);
         $this->assertSame(['main' => 90, 'promo' => 0], $this->balance($mentee));
         $did = $this->report($mentee, $id, $start);
@@ -540,7 +493,6 @@ class Langkah13Sampai15Test extends TestCase
         $this->postJson("/api/admin/disputes/$did/review")->assertStatus(409);
         $this->postJson("/api/admin/disputes/$did/notes", ['body' => 'Mohon sertakan tangkapan layar jam perangkat.'])->assertCreated();
 
-        // Putusan butuh dasar pertimbangan.
         $this->postJson("/api/admin/disputes/$did/decision", ['decision' => 'refund_penuh'])->assertStatus(422);
         $this->postJson("/api/admin/disputes/$did/decision", ['decision' => 'ngawur', 'note' => 'Dasar pertimbangan cukup panjang.'])->assertStatus(422);
 
@@ -554,13 +506,11 @@ class Langkah13Sampai15Test extends TestCase
         $this->assertSame(['redeemable' => 0, 'non' => 0], $this->mentorEarned($mentor));
         $this->assertDatabaseHas('mentor_violations', ['mentor_id' => $mentor->id, 'booking_id' => $id, 'type' => 'tidak_hadir']);
 
-        // Mentee melihat rincian refund; sengketa tidak bisa diputus dua kali.
         Sanctum::actingAs($mentee);
         $this->getJson("/api/bookings/$id")->assertJsonPath('booking.refund.percent', 100)->assertJsonPath('booking.dispute_id', $did);
         Sanctum::actingAs($admin);
         $this->postJson("/api/admin/disputes/$did/decision", ['decision' => 'tolak', 'note' => 'Mencoba memutus ulang sengketa.'])->assertStatus(409);
 
-        // Putusan tercatat di AuditLog berantai hash.
         $this->assertDatabaseHas('audit_logs', ['action' => 'sengketa.diputus', 'target_id' => $did, 'actor_id' => $admin->id]);
         $this->assertTrue(app(AuditLogger::class)->verify()['valid']);
     }
@@ -571,14 +521,12 @@ class Langkah13Sampai15Test extends TestCase
         $did = $this->report($mentee, $id, $start);
         Sanctum::actingAs($this->admin('admin_sengketa'));
 
-        // Persentase wajib 1-99.
         $note = 'Kedua pihak hadir, sesi terhenti karena kendala teknis.';
         $this->postJson("/api/admin/disputes/$did/decision", ['decision' => 'distribusi', 'note' => $note])->assertStatus(422);
         $this->postJson("/api/admin/disputes/$did/decision", ['decision' => 'distribusi', 'mentee_percent' => 0, 'note' => $note])->assertStatus(422);
         $this->postJson("/api/admin/disputes/$did/decision", ['decision' => 'distribusi', 'mentee_percent' => 100, 'note' => $note])->assertStatus(422);
         $this->assertSame('sengketa', Booking::find($id)->status);
 
-        // 60% mentee: 12 koin kembali, 8 ke mentor, komisi floor(8 x 20%) = 1, mentor menerima 7.
         $this->postJson("/api/admin/disputes/$did/decision", ['decision' => 'distribusi', 'mentee_percent' => 60, 'note' => $note])
             ->assertOk()->assertJsonPath('dispute.mentee_percent', 60);
 
@@ -643,8 +591,6 @@ class Langkah13Sampai15Test extends TestCase
         Sanctum::actingAs($mentee);
         $this->postJson("/api/disputes/$did/notes", ['body' => 'Saya ingin menambahkan bukti lagi.'])->assertStatus(409)->assertJsonPath('code', 'sudah_diputus');
     }
-
-    // ------------------------------------------------------------ tabel libur
 
     public function test_tabel_libur_hanya_super_admin_dan_tercatat_di_audit(): void
     {

@@ -16,7 +16,6 @@ class ReviewController extends Controller
     {
     }
 
-    /** Mentee memberi ulasan untuk sesi yang sudah selesai (satu ulasan per sesi). */
     public function store(Request $request, int $id): JsonResponse
     {
         $data = $request->validate([
@@ -31,7 +30,6 @@ class ReviewController extends Controller
         });
     }
 
-    /** Ulasan yang tampil untuk seorang mentor (publik bagi pengguna yang login). */
     public function forMentor(int $id): JsonResponse
     {
         $m = DB::table('mentor_profiles')->where('user_id', $id)->where('verification_status', 'disetujui')->first();
@@ -43,7 +41,6 @@ class ReviewController extends Controller
         return $this->listFor($id, $m);
     }
 
-    /** Ulasan milik mentor yang sedang login. */
     public function mine(Request $request): JsonResponse
     {
         $m = DB::table('mentor_profiles')->where('user_id', $request->user()->id)->first();
@@ -51,15 +48,80 @@ class ReviewController extends Controller
         return $this->listFor((int) $request->user()->id, $m);
     }
 
+    public function report(Request $request, int $id): JsonResponse
+    {
+        $data = $request->validate([
+            'reason' => ['nullable', 'string', 'max:300'],
+        ]);
+
+        $r = DB::table('reviews')->where('id', $id)->where('mentor_id', $request->user()->id)->first();
+        if (! $r) {
+            return response()->json(['message' => 'Ulasan tidak ditemukan.'], 404);
+        }
+
+        if ($r->reported_at !== null) {
+            return response()->json(['message' => 'Ulasan ini sudah dilaporkan sebelumnya.'], 409);
+        }
+
+        DB::table('reviews')->where('id', $id)->update([
+            'reported_by' => $request->user()->id,
+            'reported_at' => now(),
+            'report_reason' => isset($data['reason']) && trim($data['reason']) !== '' ? trim($data['reason']) : 'Dilaporkan oleh mentor.',
+            'updated_at' => now(),
+        ]);
+
+        return response()->json(['message' => 'Ulasan dilaporkan ke Trust & Safety Admin.']);
+    }
+
+    public function mineMentee(Request $request): JsonResponse
+    {
+        $page = DB::table('reviews as r')
+            ->join('users as m', 'm.id', '=', 'r.mentor_id')
+            ->where('r.mentee_id', $request->user()->id)
+            ->orderByDesc('r.id')
+            ->select([
+                'r.id',
+                'r.booking_id',
+                'r.mentor_id',
+                'm.name as mentor_name',
+                'r.rating',
+                'r.comment',
+                'r.status',
+                'r.created_at',
+            ])
+            ->paginate(20);
+
+        return response()->json([
+            'data' => collect($page->items())->map(fn ($r) => [
+                'id' => (int) $r->id,
+                'booking_id' => (int) $r->booking_id,
+                'mentor' => ['id' => (int) $r->mentor_id, 'name' => $r->mentor_name],
+                'rating' => (int) $r->rating,
+                'comment' => $r->comment,
+                'status' => $r->status,
+                'created_at' => $r->created_at ? \Carbon\Carbon::parse($r->created_at)->utc()->toIso8601String() : null,
+            ])->values(),
+            'meta' => $this->pageMeta($page),
+        ]);
+    }
+
     private function listFor(int $mentorId, $m): JsonResponse
     {
         $page = DB::table('reviews')->where('mentor_id', $mentorId)->where('status', 'tampil')->orderByDesc('id')->paginate(20);
+        $rawDist = DB::table('reviews')
+            ->where('mentor_id', $mentorId)
+            ->where('status', 'tampil')
+            ->selectRaw('rating, COUNT(*) as c')
+            ->groupBy('rating')
+            ->pluck('c', 'rating');
+        $dist = collect([5, 4, 3, 2, 1])->mapWithKeys(fn ($s) => [(string) $s => (int) ($rawDist[$s] ?? 0)])->all();
 
         return response()->json([
             'summary' => [
                 'rating_avg' => (float) ($m->rating_avg ?? 0),
                 'rating_count' => (int) ($m->rating_count ?? 0),
                 'is_new' => (int) ($m->rating_count ?? 0) < (int) config('mentlify.recommendation.new_mentor_reviews'),
+                'distribution' => $dist,
             ],
             'data' => collect($page->items())->map(fn ($r) => $this->reviews->present($r))->values(),
             'meta' => $this->pageMeta($page),

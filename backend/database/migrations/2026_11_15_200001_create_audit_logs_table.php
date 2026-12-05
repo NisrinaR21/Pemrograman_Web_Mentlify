@@ -11,13 +11,13 @@ return new class extends Migration
     {
         Schema::create('audit_logs', function (Blueprint $table) {
             $table->id();
-            // Tanpa foreign key: baris audit tidak boleh ikut berubah kalau akun dihapus.
+
             $table->unsignedBigInteger('actor_id')->nullable();
-            $table->string('actor_role')->nullable(); // null / "system" untuk aksi otomatis
+            $table->string('actor_role')->nullable();
             $table->string('action');
             $table->string('target_type')->nullable();
             $table->unsignedBigInteger('target_id')->nullable();
-            $table->text('meta'); // JSON
+            $table->text('meta');
             $table->char('prev_hash', 64);
             $table->char('hash', 64)->unique();
             $table->timestamp('created_at');
@@ -25,7 +25,6 @@ return new class extends Migration
             $table->index('action');
         });
 
-        // Append-only di level database: UPDATE dan DELETE ditolak.
         $driver = DB::getDriverName();
 
         if ($driver === 'sqlite') {

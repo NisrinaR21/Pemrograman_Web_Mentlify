@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
     db,
@@ -9,6 +9,14 @@ import {
     sisaWaktuTeks,
     XP_ULASAN,
 } from "../../store/db.js";
+import { useSession } from "../../api/session.js";
+import { tokenStore } from "../../api/client.js";
+import {
+    listBookings,
+    listMyMenteeReviews,
+    mapApiBookingToSession,
+    reviewBooking,
+} from "../../api/booking.js";
 import {
     ArrowUpRight,
     CheckCircle2,
@@ -31,8 +39,7 @@ const BATAS_ULASAN_MS = 7 * 24 * 60 * 60 * 1000;
 const inisial = (nama = "") =>
     nama.split(" ").filter(Boolean).slice(0, 2).map((x) => x[0]).join("").toUpperCase();
 
-/** Batas akhir mengisi ulasan: 7 hari sejak sesi selesai. */
-const batasUlasan = (sesi) => (sesi.closedAt ?? sesi.startAt + sesi.durationMin * 60 * 1000) + BATAS_ULASAN_MS;
+const batasUlasan = (sesi) => (sesi.completedAt ?? sesi.closedAt ?? sesi.startAt + sesi.durationMin * 60 * 1000) + BATAS_ULASAN_MS;
 
 function Avatar({ initials, size = "w-10 h-10", textSize = "text-sm" }) {
     return (
@@ -60,7 +67,6 @@ function MiniStars({ value }) {
     );
 }
 
-/* ---------- Kartu Form Rating ---------- */
 function RatingForm({ sesi, now, rating, setRating, review, setReview, submitted, onSubmit }) {
     const [hover, setHover] = useState(0);
     const shown = submitted ? rating : hover || rating;
@@ -76,7 +82,6 @@ function RatingForm({ sesi, now, rating, setRating, review, setReview, submitted
                 Bagaimana pengalaman belajarmu?
             </h2>
 
-            {/* Mentor sesi */}
             <div className="mt-4 bg-lightBg rounded-xl p-4 flex items-center gap-3">
                 <Avatar initials={inisial(sesi.mentorNama)} size="w-12 h-12" />
                 <div className="flex-1 min-w-0">
@@ -92,7 +97,6 @@ function RatingForm({ sesi, now, rating, setRating, review, setReview, submitted
                 </span>
             </div>
 
-            {/* Bintang */}
             <div className="mt-5 flex flex-col items-center">
                 <div
                     className="flex items-center gap-1.5"
@@ -131,7 +135,6 @@ function RatingForm({ sesi, now, rating, setRating, review, setReview, submitted
                 </p>
             </div>
 
-            {/* Ulasan */}
             <div className="mt-5">
                 <label htmlFor="ulasan" className="text-sm font-bold text-primary">
                     Ulasan tertulis{" "}
@@ -149,7 +152,6 @@ function RatingForm({ sesi, now, rating, setRating, review, setReview, submitted
                 />
             </div>
 
-            {/* Catatan */}
             <div className="mt-3 bg-lightBg rounded-xl p-3 flex items-start gap-2.5 text-sm text-secondary">
                 <Lock size={16} className="mt-0.5 shrink-0" />
                 <p>
@@ -158,7 +160,6 @@ function RatingForm({ sesi, now, rating, setRating, review, setReview, submitted
                 </p>
             </div>
 
-            {/* Tombol kirim */}
             {submitted ? (
                 <button
                     type="button"
@@ -187,7 +188,6 @@ function RatingForm({ sesi, now, rating, setRating, review, setReview, submitted
     );
 }
 
-/* ---------- Kartu Kosong ---------- */
 function EmptyRatingCard() {
     const navigate = useNavigate();
 
@@ -218,7 +218,6 @@ function EmptyRatingCard() {
     );
 }
 
-/* ---------- Kartu Riwayat Ulasan ---------- */
 function ReviewHistory({ items }) {
     return (
         <section className="bg-white rounded-2xl border border-accent/70 p-6 shadow-sm">
@@ -260,25 +259,85 @@ function ReviewHistory({ items }) {
     );
 }
 
-/* ---------- Halaman Utama ---------- */
 export default function RatingMentee() {
     const database = useDb();
+    const session = useSession();
+    const hasToken = !!tokenStore.get() && !session?.demo;
     const now = useNow(60000);
     const [pilihId, setPilihId] = useState(null);
     const [rating, setRating] = useState(0);
     const [review, setReview] = useState("");
     const [notice, setNotice] = useState("");
+    const [errorMsg, setErrorMsg] = useState("");
+    const [loadingBackend, setLoadingBackend] = useState(hasToken);
+    const [submitting, setSubmitting] = useState(false);
+    const [backendMenunggu, setBackendMenunggu] = useState([]);
+    const [backendRiwayat, setBackendRiwayat] = useState([]);
 
-    // Sesi selesai yang belum diulas dan masih dalam batas 7 hari. Navbar "Jadwal Kosong" memaksa tampilan kosong.
-    const menunggu = sesiSelesaiBelumDiulas(database).filter((x) => batasUlasan(x) > now);
+    const loadBackend = useCallback(async () => {
+        if (!hasToken) return;
+        try {
+            const [bookingsRes, reviewsRes] = await Promise.all([
+                listBookings("mentee", "selesai"),
+                listMyMenteeReviews(),
+            ]);
+            const rows = Array.isArray(bookingsRes?.data) ? bookingsRes.data : [];
+            const mappedPending = rows
+                .map(mapApiBookingToSession)
+                .filter((x) => !x.hasReview && batasUlasan(x) > Date.now());
+            const reviewRows = Array.isArray(reviewsRes?.data) ? reviewsRes.data : [];
+            const mappedHistory = reviewRows.map((r) => ({
+                id: r.id,
+                mentorNama: r.mentor?.name || "Mentor",
+                rating: Number(r.rating || 0),
+                createdAt: r.created_at ? new Date(r.created_at).getTime() : Date.now(),
+                text: r.comment || "",
+            }));
+            setBackendMenunggu(mappedPending);
+            setBackendRiwayat(mappedHistory);
+        } catch (err) {
+            setErrorMsg(err?.message || "Gagal memuat data ulasan dari server.");
+        } finally {
+            setLoadingBackend(false);
+        }
+    }, [hasToken]);
+
+    useEffect(() => {
+        if (hasToken) loadBackend();
+    }, [hasToken, loadBackend]);
+
+    const menunggu = hasToken
+        ? backendMenunggu.filter((x) => batasUlasan(x) > now)
+        : sesiSelesaiBelumDiulas(database).filter((x) => batasUlasan(x) > now);
     const sesi = menunggu.find((x) => x.id === pilihId) || menunggu[0] || null;
 
-    const riwayat = database.reviews
-        .filter((r) => r.direction === "mentee->mentor")
-        .sort((a, b) => b.createdAt - a.createdAt);
+    const riwayat = hasToken
+        ? backendRiwayat
+        : database.reviews
+            .filter((r) => r.direction === "mentee->mentor")
+            .sort((a, b) => b.createdAt - a.createdAt);
 
-    const handleSubmit = () => {
-        if (rating === 0 || !sesi) return;
+    const handleSubmit = async () => {
+        if (rating === 0 || !sesi || submitting) return;
+        setErrorMsg("");
+
+        if (hasToken) {
+            setSubmitting(true);
+            try {
+                await reviewBooking(sesi.id, rating, review.trim() || null);
+                setRating(0);
+                setReview("");
+                setPilihId(null);
+                setNotice(`Rating & ulasan untuk ${sesi.mentorNama} terkirim.`);
+                await loadBackend();
+            } catch (err) {
+                setErrorMsg(err?.message || "Gagal mengirim rating.");
+            } finally {
+                setSubmitting(false);
+            }
+            return;
+        }
+
         db.addReview({ sessionId: sesi.id, rating, text: review });
         setRating(0);
         setReview("");
@@ -286,9 +345,25 @@ export default function RatingMentee() {
         setNotice(`Rating & ulasan untuk ${sesi.mentorNama} terkirim. +${XP_ULASAN} XP.`);
     };
 
+    if (hasToken && loadingBackend) {
+        return (
+            <div className="w-full max-w-6xl mx-auto rounded-2xl border border-accent/70 bg-white p-8 text-center text-sm font-medium text-slate-500">
+                Memuat daftar sesi dan riwayat ulasan...
+            </div>
+        );
+    }
+
     return (
         <div className="w-full max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
             <div className="space-y-3">
+                {errorMsg && (
+                    <div
+                        role="alert"
+                        className="rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700"
+                    >
+                        {errorMsg}
+                    </div>
+                )}
                 {notice && (
                     <div
                         role="status"

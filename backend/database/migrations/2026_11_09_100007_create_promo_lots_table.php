@@ -8,11 +8,11 @@ return new class extends Migration
 {
     public function up(): void
     {
-        // Lot koin promo, dipakai berdasarkan FEFO (yang paling cepat kedaluwarsa dulu).
+
         Schema::create('promo_lots', function (Blueprint $table) {
             $table->id();
             $table->foreignId('user_id')->constrained()->cascadeOnDelete();
-            $table->string('source'); // bonus_promo / refund
+            $table->string('source');
             $table->unsignedInteger('amount');
             $table->unsignedInteger('remaining');
             $table->timestamp('expires_at');

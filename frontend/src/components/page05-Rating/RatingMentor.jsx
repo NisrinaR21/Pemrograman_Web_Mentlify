@@ -1,5 +1,9 @@
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { db, useDb, ringkasanMentor, tanggalPanjang } from "../../store/db.js";
+import { useSession } from "../../api/session.js";
+import { tokenStore } from "../../api/client.js";
+import { listMyMentorReviews, reportMentorReview } from "../../api/booking.js";
 import {
     AlertCircle,
     Pencil,
@@ -33,7 +37,6 @@ function MiniStars({ value }) {
     );
 }
 
-/* ---------- State Kosong ---------- */
 function EmptyState() {
     const navigate = useNavigate();
 
@@ -64,7 +67,6 @@ function EmptyState() {
     );
 }
 
-/* ---------- Ringkasan Rating ---------- */
 function RatingSummary({ summary }) {
     const max = Math.max(...summary.distribusi.map((d) => d.count), 0);
 
@@ -101,7 +103,6 @@ function RatingSummary({ summary }) {
     );
 }
 
-/* ---------- Kartu Ulasan ---------- */
 function ReviewCard({ review, onReport }) {
     const { menteeNama: name, rating, createdAt, text, status } = review;
     const initials = inisial(name);
@@ -163,7 +164,6 @@ function ReviewCard({ review, onReport }) {
     );
 }
 
-/* ---------- Kartu Berisi ---------- */
 function FilledState({ reviews, summary, onReport }) {
     return (
         <section className="bg-white rounded-2xl border border-accent/70 p-6 shadow-sm">
@@ -183,16 +183,90 @@ function FilledState({ reviews, summary, onReport }) {
     );
 }
 
-/* ---------- Halaman Utama ---------- */
 export default function RatingMentor() {
     const database = useDb();
-    const summary = ringkasanMentor(database);
-    const reviews = summary.ulasan.slice().sort((a, b) => b.createdAt - a.createdAt);
+    const session = useSession();
+    const hasToken = !!tokenStore.get() && !session?.demo;
+    const [loadingBackend, setLoadingBackend] = useState(hasToken);
+    const [serverData, setServerData] = useState(null);
+    const [notice, setNotice] = useState("");
 
-    const handleReport = (id) => db.reportReview(id);
+    const loadReviews = useCallback(async () => {
+        if (!hasToken) return;
+        try {
+            const res = await listMyMentorReviews();
+            const distObj = res?.summary?.distribution || {};
+            const summary = {
+                rata: Number(res?.summary?.rating_avg ?? 0),
+                total: Number(res?.summary?.rating_count ?? 0),
+                distribusi: [5, 4, 3, 2, 1].map((star) => ({
+                    star,
+                    count: Number(distObj[String(star)] ?? 0),
+                })),
+            };
+            const rows = Array.isArray(res?.data) ? res.data : [];
+            const ulasan = rows.map((r) => ({
+                id: r.id,
+                menteeNama: r.mentee || "Mentee",
+                rating: Number(r.rating || 0),
+                createdAt: r.created_at ? new Date(r.created_at).getTime() : Date.now(),
+                text: r.comment || "",
+                status: r.status === "disembunyikan" ? "ditindak" : r.reported ? "dilaporkan" : "normal",
+            }));
+            setServerData({ summary, ulasan });
+        } catch {
+            setServerData({
+                summary: {
+                    rata: 0,
+                    total: 0,
+                    distribusi: [5, 4, 3, 2, 1].map((star) => ({ star, count: 0 })),
+                },
+                ulasan: [],
+            });
+        } finally {
+            setLoadingBackend(false);
+        }
+    }, [hasToken]);
+
+    useEffect(() => {
+        if (hasToken) loadReviews();
+    }, [hasToken, loadReviews]);
+
+    if (hasToken && loadingBackend) {
+        return (
+            <div className="w-full max-w-6xl mx-auto rounded-2xl border border-accent/70 bg-white p-8 text-center text-sm font-medium text-slate-500">
+                Memuat ringkasan rating dan ulasan...
+            </div>
+        );
+    }
+
+    const localSummary = ringkasanMentor(database);
+    const summary = hasToken ? (serverData?.summary || { rata: 0, total: 0, distribusi: [] }) : localSummary;
+    const reviews = hasToken
+        ? (serverData?.ulasan || [])
+        : localSummary.ulasan.slice().sort((a, b) => b.createdAt - a.createdAt);
+
+    const handleReport = async (id) => {
+        if (!hasToken) {
+            db.reportReview(id);
+            return;
+        }
+        try {
+            await reportMentorReview(id, "Ulasan dilaporkan oleh mentor melalui halaman rating.");
+            setNotice("Ulasan telah dilaporkan ke Trust & Safety Admin untuk ditinjau.");
+            await loadReviews();
+        } catch (err) {
+            setNotice(err?.message || "Gagal melaporkan ulasan.");
+        }
+    };
 
     return (
-        <div className="w-full max-w-6xl mx-auto">
+        <div className="w-full max-w-6xl mx-auto space-y-3">
+            {notice && (
+                <div className="rounded-xl border border-accent bg-white px-4 py-3 text-xs font-semibold text-primary">
+                    {notice}
+                </div>
+            )}
             {reviews.length > 0 ? (
                 <FilledState reviews={reviews} summary={summary} onReport={handleReport} />
             ) : (

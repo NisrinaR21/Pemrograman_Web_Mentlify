@@ -12,18 +12,17 @@ return new class extends Migration
     {
         Schema::table('disputes', function (Blueprint $table) {
             $table->text('description')->nullable();
-            $table->timestamp('reminder_due_at')->nullable();   // hari kerja ke-2
+            $table->timestamp('reminder_due_at')->nullable();
             $table->timestamp('reminded_at')->nullable();
             $table->unsignedBigInteger('assigned_to')->nullable();
             $table->timestamp('reviewed_at')->nullable();
-            $table->string('resolution')->nullable();           // refund_penuh, distribusi, tolak
+            $table->string('resolution')->nullable();
             $table->unsignedTinyInteger('mentee_percent')->nullable();
             $table->text('resolution_note')->nullable();
             $table->unsignedBigInteger('resolved_by')->nullable();
             $table->timestamp('resolved_at')->nullable();
         });
 
-        // Sengketa otomatis dari langkah 12 belum punya batas SLA. Isi perkiraan 3 hari kerja (tanpa tabel libur).
         foreach (DB::table('disputes')->whereNull('sla_due_at')->get() as $row) {
             $opened = Carbon::parse($row->created_at, 'UTC');
 

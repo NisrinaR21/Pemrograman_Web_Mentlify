@@ -1,4 +1,3 @@
-// src/components/page04-cari-mentor/CariMentorPage.jsx
 import { useState, useMemo, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -68,12 +67,8 @@ const MENTOR_AVATARS = {
     12: umrah12,
 };
 
-/* =========================================================
-   KONSTANTA & DATA DUMMY
-   ========================================================= */
-
 const MENTOR_PER_HALAMAN = 6;
-const KOIN_PROMO = 5; // koin promo yang dimiliki pengguna (dummy)
+const KOIN_PROMO = 5;
 
 const DAFTAR_TOPIK = ['Semua Topik', 'UI/UX', 'Product Design', 'Frontend', 'Data', 'Penelitian'];
 
@@ -82,7 +77,6 @@ const DAFTAR_HARI = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Ming
 const NAMA_HARI_JS = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 const BULAN_PENDEK = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 
-// Tanggal NYATA kemunculan berikutnya untuk tiap hari (mulai besok, agar jam hari ini yang sudah lewat tidak ikut).
 function hitungHariTanggal() {
     const hasil = {};
     const mulai = new Date();
@@ -395,10 +389,6 @@ const DAFTAR_MENTOR = [
     },
 ];
 
-/* =========================================================
-   KOMPONEN KECIL BANTUAN
-   ========================================================= */
-
 function AvatarMentor({ mentor, ukuran = 'w-[88px] h-[88px]', lencana = true }) {
     const avatarSrc = mentor.avatar || MENTOR_AVATARS[mentor.id] || umrah01;
     return (
@@ -467,6 +457,7 @@ function mapApiMentorToUi(m) {
         pro: m.mentor_type === 'pro',
         bio: m.bio || 'Mentor terverifikasi siap membimbing sesi 1-on-1.',
         keahlian: topicNames.length > 0 ? topicNames : ['Bimbingan Umum'],
+        badges: Array.isArray(m.badges) ? m.badges : [],
         hari: days,
         jam: jamList,
         nextSlots: Array.isArray(m.next_slots) ? m.next_slots : [],
@@ -483,10 +474,6 @@ function labelHari(hari) {
     const info = HARI_TANGGAL[hari];
     return `${info.singkat}, ${info.tanggal}`;
 }
-
-/* =========================================================
-   SUB-KOMPONEN 1: BannerPencarian
-   ========================================================= */
 
 function BannerPencarian({ kataKunci, onKataKunci, hari, onHari, urutan, onUrutan }) {
     const kelasSelect =
@@ -555,10 +542,6 @@ function BannerPencarian({ kataKunci, onKataKunci, hari, onHari, urutan, onUruta
     );
 }
 
-/* =========================================================
-   KOMPONEN: FilterTopik
-   ========================================================= */
-
 function FilterTopik({ topikAktif, onPilih, topikList = DAFTAR_TOPIK }) {
     return (
         <div className="flex flex-wrap items-center gap-2">
@@ -580,10 +563,6 @@ function FilterTopik({ topikAktif, onPilih, topikList = DAFTAR_TOPIK }) {
     );
 }
 
-/* =========================================================
-   SUB-KOMPONEN 2: GridMentor
-   ========================================================= */
-
 function KartuMentor({ mentor, tersimpan, saldoUtama, onSimpan, onLihatDetail, indeks = 0 }) {
     const gelap = mentor.banner === 'gelap';
 
@@ -592,7 +571,6 @@ function KartuMentor({ mentor, tersimpan, saldoUtama, onSimpan, onLihatDetail, i
             style={{ '--i': Math.min(indeks, 8) }}
             className="rise-in card-lift bg-white rounded-2xl border border-accent/70 shadow-sm overflow-hidden hover:border-accent hover:shadow-md"
         >
-            {/* Banner kartu */}
             <div
                 className={`relative h-36 bg-gradient-to-br ${gelap ? 'from-secondary to-primary' : 'from-secondary to-accent'
                     }`}
@@ -604,21 +582,31 @@ function KartuMentor({ mentor, tersimpan, saldoUtama, onSimpan, onLihatDetail, i
                 </span>
             </div>
 
-            {/* Avatar menimpa banner */}
             <div className="px-5 -mt-11">
                 <AvatarMentor mentor={mentor} />
             </div>
 
-            {/* Identitas */}
             <div className="px-5 pt-3 pb-4">
                 <h3 className="text-xl font-extrabold text-primary flex items-center gap-1.5">
                     {mentor.nama}
                     <BadgeCheck size={18} className="text-secondary shrink-0" />
                 </h3>
                 <p className="text-sm text-slate-500 mt-1">{mentor.profesi}</p>
+                {Array.isArray(mentor.badges) && mentor.badges.length > 0 && (
+                    <div className="mt-2.5 flex flex-wrap gap-1.5">
+                        {mentor.badges.slice(0, 2).map((b) => (
+                            <span
+                                key={b.code}
+                                title={b.description}
+                                className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800"
+                            >
+                                <Sparkles size={11} /> {b.name}
+                            </span>
+                        ))}
+                    </div>
+                )}
             </div>
 
-            {/* Statistik */}
             <div className="grid grid-cols-3 divide-x divide-slate-100 border-y border-slate-100">
                 <div className="py-3 text-center">
                     <p className="text-sm font-bold text-primary">{mentor.match}%</p>
@@ -643,7 +631,6 @@ function KartuMentor({ mentor, tersimpan, saldoUtama, onSimpan, onLihatDetail, i
                 </div>
             </div>
 
-            {/* Aksi */}
             <div className="p-4 flex items-center gap-2.5">
                 <button
                     type="button"
@@ -708,10 +695,6 @@ function GridMentor({ daftar, simpanan, saldoUtama, onSimpan, onLihatDetail, onR
     );
 }
 
-/* =========================================================
-   KOMPONEN: Paginasi
-   ========================================================= */
-
 function Paginasi({ halaman, totalHalaman, onUbah }) {
     if (totalHalaman <= 1) return null;
 
@@ -761,10 +744,6 @@ function Paginasi({ halaman, totalHalaman, onUbah }) {
     );
 }
 
-/* =========================================================
-   SUB-KOMPONEN 3: ModalDetailMentor
-   ========================================================= */
-
 function ModalDetailMentor({
     mentor,
     hariFilter,
@@ -781,7 +760,6 @@ function ModalDetailMentor({
     const [submitting, setSubmitting] = useState(false);
     const [errorMsg, setErrorMsg] = useState('');
 
-    // Kelompokkan next_slots ISO dari backend per tanggal/hari nyata
     const realSlotGroups = useMemo(() => {
         if (!isBackend || !Array.isArray(mentor.nextSlots) || mentor.nextSlots.length === 0) {
             return [];
@@ -862,7 +840,6 @@ function ModalDetailMentor({
         return () => window.removeEventListener('keydown', tekanTombol);
     }, [onTutup]);
 
-    // Kalkulasi ringkasan escrow
     const tarif = mentor.tarif;
     const totalSaldo = isBackend ? saldoUtama + saldoPromo : saldoUtama;
     const potonganPromo = isBackend
@@ -891,7 +868,7 @@ function ModalDetailMentor({
         setErrorMsg('');
     };
     const ubahPromo = () => {
-        if (isBackend) return; // backend memakai koin promo FEFO secara otomatis
+        if (isBackend) return;
         setPakaiPromo((p) => !p);
         setSukses(false);
     };
@@ -956,7 +933,6 @@ function ModalDetailMentor({
                     onClick={(e) => e.stopPropagation()}
                     className="relative bg-white rounded-3xl border border-accent/70 shadow-md w-full max-w-4xl overflow-hidden"
                 >
-                    {/* ===== Header modal ===== */}
                     <div className="relative bg-gradient-to-br from-secondary to-accent px-8 py-7 overflow-hidden">
                         <div className="absolute -top-24 right-24 w-60 h-60 rounded-full border-[32px] border-white/10 pointer-events-none" />
                         <button
@@ -984,13 +960,25 @@ function ModalDetailMentor({
                                 <span className="inline-block rounded-full bg-white/60 text-secondary px-3 py-1 text-xs font-bold mt-3">
                                     {mentor.match}% cocok untukmu
                                 </span>
+                                {Array.isArray(mentor.badges) && mentor.badges.length > 0 && (
+                                    <div className="mt-2.5 flex flex-wrap gap-1.5">
+                                        {mentor.badges.map((b) => (
+                                            <span
+                                                key={b.code}
+                                                title={b.description}
+                                                className="inline-flex items-center gap-1 rounded-full bg-white/90 px-2.5 py-0.5 text-[11px] font-bold text-primary shadow-sm"
+                                            >
+                                                <Sparkles size={11} className="text-secondary" />
+                                                {b.name}
+                                            </span>
+                                        ))}
+                                    </div>
+                                )}
                             </div>
                         </div>
                     </div>
 
-                    {/* ===== Isi modal ===== */}
                     <div className="grid grid-cols-1 md:grid-cols-2">
-                        {/* Kolom kiri: profil */}
                         <div className="p-8 md:border-r border-slate-100">
                             <p className="text-sm md:text-base text-slate-600 leading-relaxed">{mentor.bio}</p>
 
@@ -1034,7 +1022,6 @@ function ModalDetailMentor({
                             </div>
                         </div>
 
-                        {/* Kolom kanan: booking */}
                         <div className="p-8">
                             <div className="flex items-center gap-3">
                                 <div className="bg-lightBg rounded-xl p-2.5 text-secondary">
@@ -1047,7 +1034,6 @@ function ModalDetailMentor({
                                 </div>
                             </div>
 
-                            {/* Pill topik (saat ada >1 topik di backend) */}
                             {isBackend && Array.isArray(mentor.topics) && mentor.topics.length > 0 && (
                                 <div className="flex flex-wrap gap-2 mt-4">
                                     {mentor.topics.map((t) => (
@@ -1063,7 +1049,6 @@ function ModalDetailMentor({
                                 </div>
                             )}
 
-                            {/* Pill hari */}
                             {isBackend ? (
                                 realSlotGroups.length > 0 ? (
                                     <>
@@ -1130,14 +1115,13 @@ function ModalDetailMentor({
                                 </>
                             )}
 
-                            {/* Ringkasan escrow */}
                             <div className="mt-4 bg-lightBg rounded-xl p-4">
                                 <div className="flex items-center gap-3 pb-3 border-b border-accent">
                                     <div className="bg-secondary text-white rounded-lg p-2">
                                         <ShieldCheck size={16} />
                                     </div>
                                     <div>
-                                        <p className="text-sm font-bold text-primary">Ringkasan Escrow</p>
+                                        <p className="text-sm font-bold text-primary">Ringkasan Pembayaran Sesi</p>
                                         <p className="text-xs text-slate-500">Koin aman hingga sesi selesai</p>
                                     </div>
                                 </div>
@@ -1175,7 +1159,7 @@ function ModalDetailMentor({
                                 </dl>
 
                                 <div className="border-t border-dashed border-accent mt-3 pt-3 flex items-center justify-between">
-                                    <span className="text-sm font-bold text-primary">Total Ditahan (Escrow)</span>
+                                    <span className="text-sm font-bold text-primary">Koin Ditahan Sementara</span>
                                     <span className="text-lg font-bold text-secondary">{totalEscrow} Koin</span>
                                 </div>
 
@@ -1187,14 +1171,12 @@ function ModalDetailMentor({
                                 </div>
                             </div>
 
-                            {/* Error pengajuan */}
                             {errorMsg && (
                                 <div className="mt-3 rounded-2xl border border-red-300 bg-red-50 p-3 text-red-700 text-xs font-semibold">
                                     {errorMsg}
                                 </div>
                             )}
 
-                            {/* Status pengajuan / Peringatan saldo */}
                             {sukses && (
                                 <div className="mt-3 rounded-2xl border border-emerald-300 bg-emerald-50 p-3.5 text-emerald-800 text-xs flex items-center gap-2 font-bold">
                                     <Check size={16} className="text-emerald-600 shrink-0" />
@@ -1222,7 +1204,6 @@ function ModalDetailMentor({
                                 </div>
                             )}
 
-                            {/* Tombol aksi */}
                             {saldoCukup ? (
                                 <button
                                     type="button"
@@ -1255,10 +1236,6 @@ function ModalDetailMentor({
     );
 }
 
-/* =========================================================
-   KOMPONEN UTAMA (merakit seluruh halaman)
-   ========================================================= */
-
 export default function CariMentorPage() {
     const isBackend = Boolean(tokenStore.get());
     const database = useDb();
@@ -1271,7 +1248,7 @@ export default function CariMentorPage() {
     const [apiMentors, setApiMentors] = useState([]);
     const [apiTopicPills, setApiTopicPills] = useState(DAFTAR_TOPIK);
     const [apiWallet, setApiWallet] = useState({ total: 0, main: 0, promo: 0 });
-    const [modal, setModal] = useState(null); // { mentorId, mentorDetail, sukses, kunci } | null
+    const [modal, setModal] = useState(null);
     const [penghitungModal, setPenghitungModal] = useState(0);
 
     const loadData = useCallback(async () => {
@@ -1283,21 +1260,24 @@ export default function CariMentorPage() {
                 listTopics().catch(() => []),
             ]);
             const rawList = Array.isArray(mRes?.data) ? mRes.data : [];
-            setApiMentors(rawList.map(mapApiMentorToUi));
+            const mapped = rawList.map(mapApiMentorToUi);
+            setApiMentors(mapped);
             setApiWallet({
                 total: Number(wRes?.total ?? 0),
                 main: Number(wRes?.main ?? 0),
                 promo: Number(wRes?.promo ?? 0),
             });
-            const topicRows = Array.isArray(tRes) ? tRes : Array.isArray(tRes?.topics) ? tRes.topics : [];
-            const categories = Array.from(
-                new Set(topicRows.map((t) => t.category || t.name).filter(Boolean))
+            const mentorCategories = Array.from(
+                new Set(mapped.flatMap((m) => (m.topics || []).map((t) => t.category || t.name)).filter(Boolean))
             );
+            const topicRows = Array.isArray(tRes) ? tRes : Array.isArray(tRes?.topics) ? tRes.topics : [];
+            const categories = mentorCategories.length > 0
+                ? mentorCategories
+                : Array.from(new Set(topicRows.map((t) => t.category || t.name).filter(Boolean))).slice(0, 8);
             if (categories.length > 0) {
                 setApiTopicPills(['Semua Topik', ...categories]);
             }
         } catch {
-            // Biarkan daftar aman jika koneksi sementara gagal
         }
     }, []);
 
@@ -1369,7 +1349,6 @@ export default function CariMentorPage() {
                     );
                 }
             } catch {
-                // Gunakan data ringkasan jika detail gagal diambil
             }
         }
     };

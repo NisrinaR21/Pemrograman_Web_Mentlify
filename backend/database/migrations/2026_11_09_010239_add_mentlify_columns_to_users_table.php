@@ -9,10 +9,10 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('users', function (Blueprint $table) {
-            // role: mentee, mentor, admin_verifikator, admin_sengketa, admin_keuangan, super_admin
+
             $table->string('role')->default('mentee')->after('password');
             $table->string('campus')->nullable()->after('role');
-            // account_status: pending, active, suspended, blocked
+
             $table->string('account_status')->default('pending')->after('campus');
             $table->unsignedTinyInteger('failed_login_count')->default(0)->after('account_status');
             $table->timestamp('locked_until')->nullable()->after('failed_login_count');

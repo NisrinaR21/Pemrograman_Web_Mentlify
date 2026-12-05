@@ -5,7 +5,6 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use LogicException;
 
-/** Catatan audit append-only dengan rantai hash. Tidak boleh diubah atau dihapus. */
 class AuditLog extends Model
 {
     const UPDATED_AT = null;

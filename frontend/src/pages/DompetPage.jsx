@@ -1,4 +1,3 @@
-// src/pages/DompetPage.jsx
 import React, { useState, useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import DompetMenteePage from '../components/page07-TopUp/DompetMenteePage.jsx';
@@ -7,7 +6,6 @@ import DompetMentorPage from '../components/page07-TopUp/DompetMentorPage.jsx';
 export default function DompetPage({ userRole = 'mentee' }) {
     const location = useLocation();
 
-    // Deteksi awal role berdasarkan URL atau props
     const getRoleDariKonteks = () => {
         if (location.pathname.includes('/mentor') || location.pathname.includes('/payout')) {
             return 'mentor';
@@ -20,7 +18,6 @@ export default function DompetPage({ userRole = 'mentee' }) {
 
     const [roleAktif, setRoleAktif] = useState(getRoleDariKonteks);
 
-    // Sinkronisasi saat URL atau userRole dari Navbar berubah
     useEffect(() => {
         if (location.pathname.includes('/mentor') || location.pathname.includes('/payout')) {
             setRoleAktif('mentor');
@@ -35,7 +32,6 @@ export default function DompetPage({ userRole = 'mentee' }) {
 
     return (
         <div className="min-h-screen bg-lightBg">
-            {/* Render komponen sesuai role */}
             {roleAktif === 'mentee' ? (
                 <DompetMenteePage />
             ) : (

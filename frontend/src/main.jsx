@@ -6,7 +6,6 @@ import './index.css'
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    {/* BrowserRouter ini adalah "mesin pengatur rute" agar Navbar tidak error */}
     <BrowserRouter>
       <App />
     </BrowserRouter>

@@ -35,9 +35,6 @@ const inisial = (nama = "") =>
         .join("")
         .toUpperCase();
 
-/* ------------------------------------------------------------------ */
-/*  Font styling (selaras dengan font-sans sistem Mentlify)            */
-/* ------------------------------------------------------------------ */
 const FontStyle = () => (
     <style>{`
     .font-head { font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
@@ -45,9 +42,6 @@ const FontStyle = () => (
   `}</style>
 );
 
-/* ------------------------------------------------------------------ */
-/*  Pembungkus modal (overlay + wadah + header)                        */
-/* ------------------------------------------------------------------ */
 const ModalShell = ({ onClose, maxWidth = "max-w-lg", children }) => (
     <div
         className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 backdrop-blur-sm"
@@ -75,20 +69,12 @@ const CloseButton = ({ onClose }) => (
     </button>
 );
 
-/* ------------------------------------------------------------------ */
-/*  1. Modal Batalkan Pengajuan / Sesi (Kalkulator Refund - Mentee)    */
-/* ------------------------------------------------------------------ */
 const KONDISI = [
     { id: "24", label: "≥ 24 Jam", persen: 100, teks: "Refund penuh (100%)", info: "Seluruh koin dikembalikan" },
     { id: "6-24", label: "6 - 24 Jam", persen: 50, teks: "Refund diterima (50%, ceil)", info: "Koin utama dikembalikan lebih dulu" },
     { id: "6", label: "< 6 Jam", persen: 0, teks: "Tidak ada refund (0%)", info: "Pembatalan mendadak tidak dikembalikan" },
 ];
 
-/**
- * mode "batalkan": mentee membatalkan pengajuan/sesi, atau mentor membatalkan sesi terkonfirmasi.
- * mode "tolak": mentor menolak permintaan yang masih menunggu.
- * Refund dihitung dari sisa waktu NYATA menuju sesi, bukan dari tab pilihan manual.
- */
 const ModalBatalkan = ({ onClose, session, role, mode = "batalkan", onDone, onRefresh }) => {
     const [alasan, setAlasan] = useState("");
     const [submitting, setSubmitting] = useState(false);
@@ -149,12 +135,11 @@ const ModalBatalkan = ({ onClose, session, role, mode = "batalkan", onDone, onRe
 
     return (
         <ModalShell onClose={onClose}>
-            {/* Header */}
             <div className="px-6 pt-6 pb-5 border-b border-accent bg-white">
                 <div className="flex items-start justify-between gap-4">
                     <div>
                         <p className="font-head text-[11px] font-bold tracking-wider uppercase text-secondary">
-                            Kalkulator Refund • SRS-F-BOOK
+                            Kalkulator Refund · Pembatalan Sesi
                         </p>
                         <h2 className="font-head text-2xl font-extrabold text-primary mt-1">{judul}</h2>
                     </div>
@@ -166,7 +151,6 @@ const ModalBatalkan = ({ onClose, session, role, mode = "batalkan", onDone, onRe
                 </p>
             </div>
 
-            {/* Isi */}
             <div className="bg-lightBg p-4">
                 <div className="bg-white rounded-2xl border border-accent/70 p-5 shadow-sm">
                     <div className="flex items-center gap-3 mb-4">
@@ -176,7 +160,6 @@ const ModalBatalkan = ({ onClose, session, role, mode = "batalkan", onDone, onRe
                         <h3 className="font-head text-lg text-primary">Hitung Refund Pembatalan</h3>
                     </div>
 
-                    {/* Kebijakan: kondisi yang berlaku disorot otomatis */}
                     <div className="bg-lightBg rounded-full p-1 grid grid-cols-3 gap-1 mb-4" aria-label="Kebijakan refund">
                         {KONDISI.map((k) => {
                             const aktif = !isMentor && !belumDikonfirmasi && hitung.kondisi === k.id;
@@ -191,7 +174,6 @@ const ModalBatalkan = ({ onClose, session, role, mode = "batalkan", onDone, onRe
                         })}
                     </div>
 
-                    {/* Kotak kuning: kondisi aktif */}
                     <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-amber-900">
                         <p className="font-body text-xs font-bold flex items-center gap-2 text-amber-800 mb-3">
                             <Clock size={16} /> Kondisi aktif • tersisa {sisaTeks}
@@ -212,7 +194,6 @@ const ModalBatalkan = ({ onClose, session, role, mode = "batalkan", onDone, onRe
                         </div>
                     </div>
 
-                    {/* Catatan lot promo */}
                     <div className="bg-lightBg rounded-lg p-3 mt-3 flex items-start gap-2.5">
                         <Database size={16} className="text-secondary mt-0.5 shrink-0" />
                         <p className="font-body text-xs text-slate-600">
@@ -221,7 +202,6 @@ const ModalBatalkan = ({ onClose, session, role, mode = "batalkan", onDone, onRe
                         </p>
                     </div>
 
-                    {/* Alasan */}
                     <label className="font-body block text-sm font-bold text-primary mt-4 mb-2" htmlFor="alasan-batal">
                         {isTolak ? "Alasan Penolakan" : "Alasan Pembatalan"}{" "}
                         <span className="text-red-500 text-xs font-bold">WAJIB</span>
@@ -258,9 +238,6 @@ const ModalBatalkan = ({ onClose, session, role, mode = "batalkan", onDone, onRe
     );
 };
 
-/* ------------------------------------------------------------------ */
-/*  2. Modal Konfirmasi & Kunci Jadwal (Mentor)                        */
-/* ------------------------------------------------------------------ */
 const validasiUrl = (platform, value) => {
     try {
         const u = new URL(value.trim());
@@ -345,7 +322,6 @@ const ModalKonfirmasi = ({ onClose, session, onDone, onRefresh }) => {
 
     return (
         <ModalShell onClose={onClose}>
-            {/* Header */}
             <div className="bg-lightBg px-6 pt-6 pb-5">
                 <div className="flex items-start justify-between gap-4">
                     <h2 className="font-head text-2xl font-extrabold text-primary">
@@ -359,7 +335,6 @@ const ModalKonfirmasi = ({ onClose, session, onDone, onRefresh }) => {
             </div>
 
             <div className="px-6 py-5 space-y-5">
-                {/* Kartu mentee */}
                 <div className="bg-white rounded-2xl border border-accent/70 p-4 shadow-sm">
                     <div className="flex items-center gap-3">
                         <div className="rounded-full w-14 h-14 border-2 border-accent bg-orange-300 flex items-center justify-center font-head font-extrabold text-white text-lg shrink-0">
@@ -402,7 +377,6 @@ const ModalKonfirmasi = ({ onClose, session, onDone, onRefresh }) => {
                     </div>
                 </div>
 
-                {/* Platform */}
                 <div>
                     <p className="font-body text-sm font-bold text-primary mb-2">Platform Pertemuan</p>
                     <div className="bg-lightBg rounded-full p-1 grid grid-cols-2 gap-1">
@@ -423,7 +397,6 @@ const ModalKonfirmasi = ({ onClose, session, onDone, onRefresh }) => {
                     </div>
                 </div>
 
-                {/* Tautan */}
                 <div>
                     <div className="flex items-end justify-between gap-3 mb-2">
                         <div>
@@ -453,7 +426,6 @@ const ModalKonfirmasi = ({ onClose, session, onDone, onRefresh }) => {
                     </div>
                 </div>
 
-                {/* Kotak merah pudar: aturan validasi */}
                 <div className="bg-red-100 border border-red-400 rounded-lg p-3.5 text-red-900">
                     <p className="font-body text-sm font-bold text-red-800 flex items-center gap-1.5">
                         <AlertCircle size={14} /> Aturan Validasi 5.14
@@ -464,7 +436,6 @@ const ModalKonfirmasi = ({ onClose, session, onDone, onRefresh }) => {
                     </p>
                 </div>
 
-                {/* Keamanan OTP */}
                 <div className="bg-lightBg rounded-lg p-3.5 flex items-start gap-3">
                     <span className="bg-secondary text-white rounded-lg p-1.5 shrink-0">
                         <ShieldCheck size={16} />
@@ -479,7 +450,6 @@ const ModalKonfirmasi = ({ onClose, session, onDone, onRefresh }) => {
                 </div>
             </div>
 
-            {/* Aksi */}
             {errorMsg && (
                 <div className="px-6 pb-2">
                     <p className="font-body text-xs font-semibold text-red-600">{errorMsg}</p>
@@ -510,9 +480,6 @@ const ModalKonfirmasi = ({ onClose, session, onDone, onRefresh }) => {
     );
 };
 
-/* ------------------------------------------------------------------ */
-/*  3. Modal Aju Banding Sesi                                          */
-/* ------------------------------------------------------------------ */
 const JENIS_KONFLIK = [
     { id: "absen", judul: "Ketidakhadiran", desk: "Pihak lain tidak bergabung ke ruang sesi" },
     { id: "tidak-sesuai", judul: "Sesi tidak sesuai", desk: "Materi atau durasi berbeda dari kesepakatan" },
@@ -526,7 +493,6 @@ const ModalBanding = ({ onClose }) => {
 
     return (
         <ModalShell onClose={onClose} maxWidth="max-w-4xl">
-            {/* Hero */}
             <div className="bg-primary text-white p-6 md:p-8 relative">
                 <div className="absolute top-4 right-4">
                     <button
@@ -548,7 +514,7 @@ const ModalBanding = ({ onClose }) => {
                         </p>
                         <h2 className="font-head text-3xl md:text-4xl font-medium mt-1">Ajukan banding secara aman</h2>
                         <p className="font-body text-sm text-white/80 mt-3 max-w-md">
-                            Ceritakan konflik yang terjadi. Dana 20 Koin tetap terlindungi di escrow selama proses
+                            Ceritakan konflik yang terjadi. Dana 20 Koin tetap aman ditahan sistem selama proses
                             pemeriksaan.
                         </p>
                     </div>
@@ -571,9 +537,7 @@ const ModalBanding = ({ onClose }) => {
                 </div>
             </div>
 
-            {/* Isi */}
             <div className="bg-lightBg p-4 grid md:grid-cols-[1fr_300px] gap-4">
-                {/* Form */}
                 <div className="bg-white rounded-2xl border border-accent/70 p-5 shadow-sm">
                     <div className="flex items-start gap-3">
                         <span className="font-head bg-secondary text-white text-xs font-bold w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-4">
@@ -640,7 +604,6 @@ const ModalBanding = ({ onClose }) => {
                     </button>
                 </div>
 
-                {/* Panel perlindungan */}
                 <div className="bg-gradient-to-b from-secondary to-[#0E7490] text-white rounded-3xl p-5 shadow-md">
                     <span className="bg-white text-secondary rounded-xl w-11 h-11 flex items-center justify-center">
                         <ShieldCheck size={18} />
@@ -653,7 +616,7 @@ const ModalBanding = ({ onClose }) => {
                     </h3>
                     <ul className="font-body text-sm space-y-3 mt-5">
                         <li className="flex items-center gap-2.5">
-                            <Lock size={16} className="text-accent shrink-0" /> Dana escrow tetap dibekukan
+                            <Lock size={16} className="text-accent shrink-0" /> Dana sesi tetap ditahan sementara
                         </li>
                         <li className="flex items-center gap-2.5">
                             <Eye size={16} className="text-accent shrink-0" /> Bukti hanya diakses petugas berwenang
@@ -673,11 +636,7 @@ const ModalBanding = ({ onClose }) => {
     );
 };
 
-/* ------------------------------------------------------------------ */
-/*  Komponen Modal Murni (Overlay + Kotak Pop-up)                     */
-/* ------------------------------------------------------------------ */
 export default function ModalJadwal({ modalAktif, session, role = "mentee", onClose, onDone, onRefresh }) {
-    // Tutup dengan tombol Escape
     useEffect(() => {
         if (!modalAktif) return;
         const onKey = (e) => e.key === "Escape" && onClose && onClose();

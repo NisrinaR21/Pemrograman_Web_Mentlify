@@ -13,7 +13,7 @@ class WalletController extends Controller
 {
     private const TYPES = [
         'top_up', 'bonus_promo', 'promo_kedaluwarsa', 'escrow_tahan',
-        'escrow_kembali', 'pendapatan_sesi', 'payout_berhasil',
+        'escrow_kembali', 'pendapatan_sesi', 'payout_berhasil', 'koreksi_tambah', 'koreksi_kurang',
     ];
 
     public function __construct(private WalletService $wallet)
@@ -46,7 +46,6 @@ class WalletController extends Controller
         $user = $request->user();
         $kurs = (int) config('mentlify.kurs_per_koin');
 
-        // Mentor boleh melihat dompet mentee-nya lewat ?mode=mentee.
         $asMentee = $user->role === 'mentee' || $request->query('mode') === 'mentee';
 
         if ($user->role === 'mentor' && ! $asMentee) {
@@ -74,7 +73,7 @@ class WalletController extends Controller
 
         $lots = PromoLot::where('user_id', $user->id)
             ->where('remaining', '>', 0)
-            ->orderBy('expires_at') // FEFO
+            ->orderBy('expires_at')
             ->get()
             ->map(fn ($lot) => [
                 'id' => $lot->id,
@@ -170,10 +169,6 @@ class WalletController extends Controller
         return response()->json(['topup' => $this->topupPayload($topup)]);
     }
 
-    /**
-     * Simulasi pembayaran sukses (pengganti payment gateway).
-     * Hanya aktif saat APP_ENV=local.
-     */
     public function simulatePay(Request $request, int $id): JsonResponse
     {
         abort_unless(app()->isLocal(), 404);

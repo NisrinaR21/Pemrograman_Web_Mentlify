@@ -23,7 +23,7 @@ class AvailabilityController extends Controller
     public function store(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'day_of_week' => ['required', 'integer', 'between:1,7'], // 1 = Senin ... 7 = Minggu
+            'day_of_week' => ['required', 'integer', 'between:1,7'],
             'start_time' => ['required', 'regex:/^([01]\d|2[0-3]):00$/'],
             'end_time' => ['required', 'regex:/^(0[1-9]|1\d|2[0-3]|24):00$/'],
             'is_recurring' => ['sometimes', 'boolean'],
@@ -33,7 +33,6 @@ class AvailabilityController extends Controller
             'end_time.regex' => 'Jam selesai harus berformat HH:00 (menit harus 00), maksimal 24:00.',
         ]);
 
-        // Format HH:MM berpadding nol, jadi perbandingan string sama dengan perbandingan waktu.
         if (strcmp($data['end_time'], $data['start_time']) <= 0) {
             throw ValidationException::withMessages([
                 'end_time' => 'Jam selesai harus setelah jam mulai dan tidak melewati tengah malam.',
@@ -42,7 +41,6 @@ class AvailabilityController extends Controller
 
         $mentorId = $request->user()->id;
 
-        // Satu mentor memakai satu zona waktu untuk seluruh jadwalnya.
         $otherTimezone = Availability::where('mentor_id', $mentorId)
             ->where('timezone', '!=', $data['timezone'])
             ->exists();
@@ -87,7 +85,7 @@ class AvailabilityController extends Controller
 
     public function destroy(Request $request, int $id): JsonResponse
     {
-        // Dibatasi ke milik mentor sendiri agar tidak bisa menghapus jadwal orang lain.
+
         $slot = Availability::where('mentor_id', $request->user()->id)->findOrFail($id);
         $slot->delete();
 

@@ -19,7 +19,6 @@ import { tokenStore } from '../../api/client.js';
 import { listNotifications, readAllNotifications, readNotification } from '../../api/booking.js';
 import { getWallet } from '../../api/wallet.js';
 
-// Warna canvas yang sama dengan `lightBg` di tailwind.config.js
 const LIGHT_BG = '#F2F2ED';
 
 const ROLES = [
@@ -68,7 +67,6 @@ const NOTIF_ICON = {
   bintang: Star,
 };
 
-// "5 menit lalu", "2 jam lalu", "Kemarin", atau tanggal.
 function waktuLalu(ms, now = Date.now()) {
   const menit = Math.max(0, Math.floor((now - ms) / 60000));
   if (menit < 1) return 'Baru saja';
@@ -88,16 +86,11 @@ const formatRupiah = (value) =>
     maximumFractionDigits: 0,
   }).format(value);
 
-/* ------------------------------------------------------------------ */
-/* Sub-komponen                                                        */
-/* ------------------------------------------------------------------ */
-
-
 function Brand({ isAdmin, home }) {
   if (isAdmin) {
     return (
       <div className="flex items-center">
-        <span className="text-lg font-bold text-primary">Verification Admin</span>
+        <span className="text-lg font-bold text-primary">Mentor Verifier</span>
       </div>
     );
   }
@@ -112,13 +105,9 @@ function Brand({ isAdmin, home }) {
   );
 }
 
-// Tab desktop. Tab aktif berwarna lightBg dengan lengkungan di kiri-kanan bawah
-// sehingga menyatu dengan kanvas halaman di bawah navbar.
-// Admin mode: tanpa lengkungan, cukup border-bottom aktif.
 function TabLink({ to, label, tone }) {
   const isLightBar = tone === 'light';
 
-  // Admin: tab sederhana tanpa flare
   if (isLightBar) {
     return (
       <li className="flex h-full items-center">
@@ -139,7 +128,6 @@ function TabLink({ to, label, tone }) {
     );
   }
 
-  // Mentee / Mentor: tab folder dengan lengkungan mulus (flare)
   return (
     <li className="flex items-end">
       <NavLink
@@ -157,7 +145,6 @@ function TabLink({ to, label, tone }) {
           <>
             {isActive && (
               <>
-                {/* Lengkungan kiri (flare) halus via SVG — transparan di atas, warna lightBg di sudut bawah */}
                 <svg
                   className="absolute bottom-0 right-full h-4 w-4 pointer-events-none z-10"
                   viewBox="0 0 16 16"
@@ -166,7 +153,6 @@ function TabLink({ to, label, tone }) {
                 >
                   <path d="M16 0 Q16 16 0 16 L16 16 Z" fill={LIGHT_BG} />
                 </svg>
-                {/* Lengkungan kanan (flare) halus via SVG */}
                 <svg
                   className="absolute bottom-0 left-full h-4 w-4 pointer-events-none z-10"
                   viewBox="0 0 16 16"
@@ -215,7 +201,7 @@ function PayoutInfo() {
         .catch(() => {});
     };
     load();
-    const timer = setInterval(load, 15000);
+    const timer = setInterval(load, 30000);
     return () => { alive = false; clearInterval(timer); };
   }, [hasToken]);
 
@@ -240,9 +226,6 @@ function PayoutInfo() {
   );
 }
 
-// Setiap lonceng (desktop & mobile) punya status buka/tutup sendiri. Bila keduanya berbagi
-// satu status, klik di dalam menu dianggap "klik di luar" oleh lonceng satunya yang tersembunyi,
-// sehingga menu menutup sebelum tombol "Tandai semua dibaca" sempat bekerja.
 function NotificationBell({ role }) {
   const [open, setOpen] = useState(false);
   const { pathname } = useLocation();
@@ -275,9 +258,9 @@ function NotificationBell({ role }) {
         .catch(() => {});
     };
     load();
-    const t = setInterval(load, 10000);
+    const t = setInterval(load, 30000);
     return () => { alive = false; clearInterval(t); };
-  }, [hasToken, pathname]);
+  }, [hasToken]);
 
   const items = hasToken ? serverItems : (database.notifications || []).filter((n) => n.role === role);
   const unread = items.filter((n) => !n.read);
@@ -417,10 +400,6 @@ function AdminProfile({ onLogout }) {
   );
 }
 
-/* ------------------------------------------------------------------ */
-/* Komponen utama                                                      */
-/* ------------------------------------------------------------------ */
-
 export default function Navbar({ userRole, onLogout }) {
   const requestedRole = userRole ?? 'mentee';
   const role = NAV_ITEMS[requestedRole] ? requestedRole : 'mentee';
@@ -435,13 +414,11 @@ export default function Navbar({ userRole, onLogout }) {
   const isAuthPath =
     pathname === '/login' ||
     pathname === '/auth' ||
-    pathname === '/onboarding' ||
-    pathname === '/admin/login';
+    pathname === '/onboarding';
 
   const items = NAV_ITEMS[role] || NAV_ITEMS.mentee;
   const home = ROLE_HOME[role] || ROLE_HOME.mentee;
 
-  // Tutup dropdown & menu mobile setiap pindah halaman.
   useEffect(() => {
     setMobileOpen(false);
   }, [pathname]);
@@ -467,7 +444,6 @@ export default function Navbar({ userRole, onLogout }) {
 
   return (
     <header className="relative z-30">
-      {/* Navigasi bar utama hanya untuk role User (Mentee/Mentor) dan BUKAN halaman Auth/Admin */}
       {!isAdmin && !isAuthPath && (
         <nav
           aria-label="Navigasi utama"
@@ -476,7 +452,6 @@ export default function Navbar({ userRole, onLogout }) {
           <div className="mx-auto flex h-16 max-w-screen-2xl items-center justify-between px-4 md:px-8">
             <Brand isAdmin={false} home={home} />
 
-            {/* Desktop Tabs */}
             <ul className="ml-auto mr-8 hidden h-full items-end gap-1 md:flex">
               {items.map((item) => (
                 <TabLink
@@ -500,7 +475,6 @@ export default function Navbar({ userRole, onLogout }) {
               {logoutButton}
             </div>
 
-            {/* Mobile */}
             <div className="flex items-center gap-2 md:hidden">
               <NotificationBell {...bellProps} />
               <button

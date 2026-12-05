@@ -7,7 +7,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
-/** Tabel libur untuk SLA sengketa. Hanya super admin. */
 class HolidayController extends Controller
 {
     public function __construct(private AuditLogger $audit)
@@ -16,8 +15,17 @@ class HolidayController extends Controller
 
     public function index(): JsonResponse
     {
+        $holidays = DB::table('holidays')
+            ->orderBy('date')
+            ->get(['id', 'date', 'name'])
+            ->map(fn ($h) => [
+                'id' => (int) $h->id,
+                'date' => substr((string) $h->date, 0, 10),
+                'name' => $h->name,
+            ]);
+
         return response()->json([
-            'holidays' => DB::table('holidays')->orderBy('date')->get(['id', 'date', 'name']),
+            'holidays' => $holidays,
         ]);
     }
 

@@ -3,16 +3,16 @@
 namespace App\Http\Controllers;
 
 use App\Http\Controllers\Concerns\HandlesRuleErrors;
+use App\Services\BadgeService;
 use App\Services\GamificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
-/** Kuis harian, misi, peti poin, XP, level, dan streak untuk mentee (modul opsional). */
 class GamificationController extends Controller
 {
     use HandlesRuleErrors;
 
-    public function __construct(private GamificationService $game)
+    public function __construct(private GamificationService $game, private BadgeService $badges)
     {
     }
 
@@ -20,7 +20,9 @@ class GamificationController extends Controller
     {
         $user = $request->user();
         if ($user->role === 'mentor') {
-            return response()->json($this->game->missions($user));
+            return response()->json($this->game->missions($user) + [
+                'badges' => $this->badges->forMentor((int) $user->id),
+            ]);
         }
 
         return response()->json(['stats' => $this->game->stats((int) $user->id)]);
@@ -47,7 +49,13 @@ class GamificationController extends Controller
 
     public function missions(Request $request): JsonResponse
     {
-        return response()->json($this->game->missions($request->user()));
+        $user = $request->user();
+        $res = $this->game->missions($user);
+        if ($user->role === 'mentor') {
+            $res['badges'] = $this->badges->forMentor((int) $user->id);
+        }
+
+        return response()->json($res);
     }
 
     public function claim(Request $request, string $code): JsonResponse

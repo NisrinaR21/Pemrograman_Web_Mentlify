@@ -27,9 +27,6 @@ import {
 import { tokenStore } from '../../api/client.js';
 import { listBookings, mapApiBookingToSession } from '../../api/booking.js';
 
-/* ------------------------------------------------------------------ */
-/* SOAL LATIHAN PER TOPIK SESI                                        */
-/* ------------------------------------------------------------------ */
 const SOAL_KALKULUS = [
     {
         id: 201, topik: 'Kalkulus Dasar — Limit & Turunan',
@@ -119,7 +116,6 @@ const EMPTY = {
     },
 };
 
-/* Statistik dihitung dari data sesi nyata, bukan angka tetap. */
 function hitungStatistik(sesiPeran, role) {
     const selesai = sesiPeran.filter((x) => x.status === 'selesai');
     const menunggu = sesiPeran.filter((x) => x.status === 'menunggu').length;
@@ -139,9 +135,6 @@ function hitungStatistik(sesiPeran, role) {
     ];
 }
 
-/* ------------------------------------------------------------------ */
-/* KELAS TOMBOL BERSAMA (mengikuti aturan-warna.md)                    */
-/* ------------------------------------------------------------------ */
 const BTN_PRIMARY =
     'rounded-full bg-secondary hover:brightness-110 text-white font-medium px-4 py-2 text-sm flex items-center justify-center gap-2 transition-all duration-200 shadow-md';
 const BTN_OUTLINE =
@@ -149,17 +142,12 @@ const BTN_OUTLINE =
 const BTN_DISABLED =
     'rounded-full bg-slate-200 text-slate-400 font-medium px-4 py-2 text-sm cursor-not-allowed select-none';
 
-/* ------------------------------------------------------------------ */
-/* STATE KOSONG                                                        */
-/* ------------------------------------------------------------------ */
 function EmptyState({ role, data, onAction }) {
     return (
         <div className="relative overflow-hidden rounded-2xl border border-dashed border-accent bg-lightBg p-6 md:p-8 transition-all duration-200">
-            {/* cincin dekoratif pojok kanan bawah */}
             <div className="pointer-events-none absolute -bottom-20 -right-10 h-52 w-52 rounded-full border-[44px] border-accent/25" />
 
             <div className="relative">
-                {/* ikon kalender + buku */}
                 <div className="relative mb-4 inline-flex items-center">
                     <BookOpen
                         size={38}
@@ -208,9 +196,6 @@ function EmptyState({ role, data, onAction }) {
     );
 }
 
-/* ------------------------------------------------------------------ */
-/* KARTU SESI (TERJADWAL & 15 MENIT)                                   */
-/* ------------------------------------------------------------------ */
 function SessionCard({
     role,
     sesi,
@@ -253,10 +238,8 @@ function SessionCard({
 
     return (
         <div className="rounded-2xl border border-accent/70 bg-white p-5 shadow-sm transition-all duration-200 hover:border-accent">
-            {/* header: tanggal, profil, badge status */}
             <div className="flex items-start justify-between gap-3">
                 <div className="flex items-start gap-3 md:gap-4">
-                    {/* badge tanggal */}
                     <div className="flex w-14 shrink-0 flex-col items-center justify-center rounded-xl bg-secondary p-2.5 text-center text-white shadow-sm">
                         <span className="text-xl font-bold leading-none">{session.day}</span>
                         <span className="mt-1 text-[10px] font-bold uppercase tracking-widest">
@@ -264,14 +247,12 @@ function SessionCard({
                         </span>
                     </div>
 
-                    {/* avatar */}
                     <div className="mt-3 hidden shrink-0 rounded-full border-2 border-secondary p-0.5 sm:block">
                         <div className="flex h-14 w-14 items-center justify-center rounded-full bg-accent text-lg font-bold text-primary">
                             {person.initials}
                         </div>
                     </div>
 
-                    {/* identitas */}
                     <div className="pt-1">
                         <p className="text-sm text-slate-500">Bimbingan dengan</p>
                         <p className="text-xl font-medium text-primary md:text-2xl">
@@ -283,7 +264,6 @@ function SessionCard({
                     </div>
                 </div>
 
-                {/* badge status */}
                 {berlangsung ? (
                     <span className="flex shrink-0 items-center gap-1 rounded-full border border-accent bg-accent/20 px-3 py-1 text-xs font-semibold text-primary">
                         Berlangsung
@@ -295,7 +275,6 @@ function SessionCard({
                 )}
             </div>
 
-            {/* sub-kotak info: topik & waktu */}
             <div className="my-4 grid grid-cols-1 gap-3 md:grid-cols-[2fr_1fr]">
                 <div className="flex items-start gap-2.5 rounded-xl border border-accent/50 bg-[#F8FAF9] p-3">
                     <BookOpen size={18} className="mt-0.5 shrink-0 text-secondary" />
@@ -321,7 +300,6 @@ function SessionCard({
                 </div>
             </div>
 
-            {/* banner latihan (mentee) / bank soal (mentor) */}
             {isLatihan ? (
                 <div className="flex flex-col gap-3 rounded-xl border border-amber-200 bg-gradient-to-r from-amber-50 to-yellow-50 p-3.5 transition-all duration-200 sm:flex-row sm:items-center sm:justify-between">
                     <div className="flex items-center gap-3">
@@ -376,7 +354,6 @@ function SessionCard({
                 </div>
             )}
 
-            {/* info tautan meeting */}
             <p className="mt-4 flex items-center gap-2 text-xs text-slate-500 md:text-sm">
                 <Lock size={16} className="shrink-0" />
                 {terbuka
@@ -384,7 +361,6 @@ function SessionCard({
                     : `Tautan Google Meet / Zoom aktif pada H-15 menit sebelum sesi dimulai (pukul ${jamTeks(sesi.startAt - 15 * 60 * 1000)}).`}
             </p>
 
-            {/* area aksi */}
             <div className="mt-4 flex flex-wrap items-center gap-3">
                 {terbuka ? (
                     <>
@@ -415,9 +391,6 @@ function SessionCard({
     );
 }
 
-/* ------------------------------------------------------------------ */
-/* KARTU STATISTIK                                                     */
-/* ------------------------------------------------------------------ */
 function StatCards({ stats }) {
     return (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -445,9 +418,6 @@ function StatCards({ stats }) {
     );
 }
 
-/* ------------------------------------------------------------------ */
-/* KOMPONEN UTAMA                                                      */
-/* ------------------------------------------------------------------ */
 function JadwalHariIni({ userRole = 'mentee' }) {
     const role = userRole === 'mentor' ? 'mentor' : 'mentee';
     const isBackend = Boolean(tokenStore.get());
@@ -455,7 +425,7 @@ function JadwalHariIni({ userRole = 'mentee' }) {
     const database = useDb();
     const now = useNow(30000);
     const [toast, setToast] = useState('');
-    const [quizSesi, setQuizSesi] = useState(null); // sesi yang kuisnya sedang dibuka
+    const [quizSesi, setQuizSesi] = useState(null);
     const [serverSessions, setServerSessions] = useState(isBackend ? [] : null);
 
     useEffect(() => {
@@ -471,7 +441,6 @@ function JadwalHariIni({ userRole = 'mentee' }) {
                 const raw = Array.isArray(res?.data) ? res.data : [];
                 setServerSessions(raw.map(mapApiBookingToSession));
             } catch {
-                // Biarkan kosong jika gagal memuat sementara
             }
         };
         load();
@@ -480,14 +449,12 @@ function JadwalHariIni({ userRole = 'mentee' }) {
         };
     }, [isBackend, role]);
 
-    // toast otomatis hilang
     useEffect(() => {
         if (!toast) return undefined;
         const t = setTimeout(() => setToast(''), 2400);
         return () => clearTimeout(t);
     }, [toast]);
 
-    // Jadwal hari ini = sesi terkonfirmasi / berlangsung yang jatuh pada hari ini.
     const todayStr = new Date(now).toDateString();
     const sesiHari = isBackend
         ? (serverSessions || [])
@@ -526,10 +493,8 @@ function JadwalHariIni({ userRole = 'mentee' }) {
 
     return (
         <section className="w-full">
-            {/* ---------------- JUDUL ---------------- */}
             <h2 className="mb-3 text-lg font-bold text-primary">Jadwal Hari Ini</h2>
 
-            {/* ---------------- KONTEN JADWAL ---------------- */}
             <div className="relative space-y-4">
                 {kosong ? (
                     <EmptyState
@@ -562,12 +527,10 @@ function JadwalHariIni({ userRole = 'mentee' }) {
                 )}
             </div>
 
-            {/* ---------------- 3 KARTU STATISTIK ---------------- */}
             <div className="mt-4">
                 <StatCards stats={stats} />
             </div>
 
-            {/* ---------------- MODAL SOAL SESI (MENTEE) ---------------- */}
             {quizSesi && (
                 <QuizModal
                     key={quizSesi.id}

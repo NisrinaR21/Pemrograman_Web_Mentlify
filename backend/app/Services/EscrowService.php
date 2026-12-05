@@ -8,15 +8,9 @@ use App\Models\PromoLot;
 use App\Models\WalletTransaction;
 use Illuminate\Support\Facades\DB;
 
-/**
- * Escrow koin sesi. Semua method harus dipanggil di dalam DB::transaction milik pemanggil.
- *
- * Aturan: koin promo dipakai lebih dulu (urut FEFO), sisanya koin utama.
- * Saat selesai, komisi dihitung per jenis koin dan dibulatkan ke bawah.
- */
 class EscrowService
 {
-    /** Total koin promo yang masih aktif di lot (sumber kebenaran, bukan kolom saldo). */
+
     public function activePromo(int $userId): int
     {
         return (int) PromoLot::where('user_id', $userId)
@@ -25,7 +19,6 @@ class EscrowService
             ->sum('remaining');
     }
 
-    /** Menahan koin mentee untuk booking. Mengisi escrow_main, escrow_promo, promo_allocations. */
     public function hold(Booking $b, MenteeProfile $profile): void
     {
         $price = (int) $b->price;
@@ -33,7 +26,7 @@ class EscrowService
         $lots = PromoLot::where('user_id', $profile->user_id)
             ->where('remaining', '>', 0)
             ->where('expires_at', '>', now())
-            ->orderBy('expires_at') // FEFO
+            ->orderBy('expires_at')
             ->orderBy('id')
             ->lockForUpdate()
             ->get();
@@ -75,12 +68,6 @@ class EscrowService
         $b->save();
     }
 
-    /**
-     * Mengembalikan escrow ke mentee sebesar $percent (dibulatkan ke bawah per jenis koin).
-     * Bagian yang tidak dikembalikan tetap menjadi milik platform.
-     *
-     * @return array{main: int, promo: int}
-     */
     public function refund(Booking $b, int $percent = 100): array
     {
         $mainBack = intdiv($b->escrow_main * $percent, 100);
@@ -113,7 +100,7 @@ class EscrowService
                     $lot->remaining += $give;
                     $lot->save();
                 } else {
-                    // Lot asal sudah kedaluwarsa: koin dikembalikan sebagai lot refund baru agar tidak hangus karena pembatalan.
+
                     PromoLot::create([
                         'user_id' => $b->mentee_id,
                         'source' => 'refund',
@@ -138,11 +125,6 @@ class EscrowService
         return ['main' => $mainBack, 'promo' => $promoBack];
     }
 
-    /**
-     * Melepas escrow ke mentor, dipotong komisi platform per jenis koin.
-     * Tanpa argumen: seluruh escrow. Dengan argumen: hanya bagian itu (putusan sengketa "distribusi",
-     * saat sebagian escrow sudah dikembalikan ke mentee).
-     */
     public function settle(Booking $b, ?int $main = null, ?int $promo = null): void
     {
         $pct = (int) config('mentlify.commission_percent');
@@ -152,8 +134,8 @@ class EscrowService
 
         $commissionMain = intdiv($main * $pct, 100);
         $commissionPromo = intdiv($promo * $pct, 100);
-        $earnMain = $main - $commissionMain;     // koin utama -> bisa dicairkan
-        $earnPromo = $promo - $commissionPromo;  // koin promo -> tidak bisa dicairkan
+        $earnMain = $main - $commissionMain;
+        $earnPromo = $promo - $commissionPromo;
 
         DB::table('mentor_profiles')->where('user_id', $b->mentor_id)->update([
             'redeemable_balance' => DB::raw('redeemable_balance + '.$earnMain),

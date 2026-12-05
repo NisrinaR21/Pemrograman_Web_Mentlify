@@ -22,9 +22,6 @@ import { tokenStore } from '../../api/client.js';
 import { useSession } from '../../api/session.js';
 import { getMissions, getDailyQuiz, answerQuiz, openChest } from '../../api/gamification.js';
 
-/* ------------------------------------------------------------------ */
-/* KONSTANTA & DATA DUMMY                                              */
-/* ------------------------------------------------------------------ */
 export const FAKULTAS_DATA = {
     FTKK: {
         nama: 'Fakultas Teknik dan Teknologi Kemaritiman',
@@ -182,9 +179,6 @@ const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
 const XP_MIN = 5;
 const XP_MAX = 20;
 
-/* ------------------------------------------------------------------ */
-/* KELAS TOMBOL BERSAMA (mengikuti aturan-warna.md)                    */
-/* ------------------------------------------------------------------ */
 const BTN_PRIMARY =
     'rounded-full bg-secondary hover:brightness-110 text-white font-medium px-4 py-2 text-sm flex items-center justify-center gap-2 transition-all duration-200 shadow-md';
 const BTN_OUTLINE =
@@ -194,9 +188,6 @@ const BTN_DANGER =
 const BTN_DISABLED =
     'rounded-full bg-slate-200 text-slate-400 font-medium px-4 py-2 text-sm flex items-center justify-center gap-2 cursor-not-allowed select-none';
 
-/* ------------------------------------------------------------------ */
-/* WADAH MODAL                                                         */
-/* ------------------------------------------------------------------ */
 function ModalShell({ onClose, maxWidth, children }) {
     useEffect(() => {
         const onKey = (e) => {
@@ -229,9 +220,6 @@ function ModalShell({ onClose, maxWidth, children }) {
     );
 }
 
-/* ------------------------------------------------------------------ */
-/* MODAL KUIS HARIAN (MENTEE)                                          */
-/* ------------------------------------------------------------------ */
 export function QuizModal({ questions, existingResult, onClose, onFinish, onAnswerServer }) {
     const [index, setIndex] = useState(0);
     const [selected, setSelected] = useState(null);
@@ -288,7 +276,6 @@ export function QuizModal({ questions, existingResult, onClose, onFinish, onAnsw
 
     return (
         <ModalShell onClose={onClose} maxWidth="max-w-lg">
-            {/* Kuis kosong */}
             {total === 0 && (
                 <div className="py-6 text-center">
                     <BookOpen size={36} className="mx-auto mb-3 text-secondary" />
@@ -302,7 +289,6 @@ export function QuizModal({ questions, existingResult, onClose, onFinish, onAnsw
                 </div>
             )}
 
-            {/* Hasil kuis */}
             {total > 0 && result && (
                 <div className="py-4 text-center">
                     <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-accentYellow text-primary shadow-sm">
@@ -327,7 +313,6 @@ export function QuizModal({ questions, existingResult, onClose, onFinish, onAnsw
                 </div>
             )}
 
-            {/* Soal berjalan */}
             {total > 0 && !result && (
                 <div>
                     <p className="text-[11px] font-bold uppercase tracking-wider text-secondary">
@@ -417,9 +402,6 @@ export function QuizModal({ questions, existingResult, onClose, onFinish, onAnsw
     );
 }
 
-/* ------------------------------------------------------------------ */
-/* MODAL QUESTION BUILDER (MENTOR)                                     */
-/* ------------------------------------------------------------------ */
 function QuestionBuilderModal({ editing, defaultFakultasKey = 'FTKK', onClose, onSubmit }) {
     const [fakultasKey, setFakultasKey] = useState(
         editing?.fakultasKey || defaultFakultasKey
@@ -477,7 +459,6 @@ function QuestionBuilderModal({ editing, defaultFakultasKey = 'FTKK', onClose, o
 
     return (
         <ModalShell onClose={onClose} maxWidth="max-w-3xl">
-            {/* header */}
             <div className="flex items-center gap-3 pr-10">
                 <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-lightBg text-secondary">
                     <Pencil size={18} />
@@ -492,7 +473,6 @@ function QuestionBuilderModal({ editing, defaultFakultasKey = 'FTKK', onClose, o
                 </div>
             </div>
 
-            {/* pilihan fakultas & topik */}
             <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div>
                     <label className="mb-1.5 block text-sm font-semibold text-primary">Fakultas</label>
@@ -537,7 +517,6 @@ function QuestionBuilderModal({ editing, defaultFakultasKey = 'FTKK', onClose, o
                 </div>
             </div>
 
-            {/* teks soal */}
             <div className="mt-4">
                 <label className="mb-1.5 block text-sm font-semibold text-primary">Teks Soal</label>
                 <textarea
@@ -549,7 +528,6 @@ function QuestionBuilderModal({ editing, defaultFakultasKey = 'FTKK', onClose, o
                 />
             </div>
 
-            {/* opsi jawaban */}
             <div className="mt-4">
                 <p className="mb-1.5 text-sm font-semibold text-primary">
                     Opsi Jawaban · pilih satu jawaban benar
@@ -581,7 +559,6 @@ function QuestionBuilderModal({ editing, defaultFakultasKey = 'FTKK', onClose, o
                 </div>
             </div>
 
-            {/* pembahasan */}
             <div className="mt-4">
                 <label className="mb-1.5 block text-sm font-semibold text-primary">Pembahasan</label>
                 <textarea
@@ -600,7 +577,6 @@ function QuestionBuilderModal({ editing, defaultFakultasKey = 'FTKK', onClose, o
                 </p>
             )}
 
-            {/* slider XP + tombol terbit */}
             <div className="mt-5 flex flex-col gap-4 sm:flex-row sm:items-end">
                 <div className="flex-1">
                     <p className="mb-2 text-sm text-slate-500">
@@ -629,9 +605,6 @@ function QuestionBuilderModal({ editing, defaultFakultasKey = 'FTKK', onClose, o
     );
 }
 
-/* ------------------------------------------------------------------ */
-/* KOMPONEN UTAMA                                                      */
-/* ------------------------------------------------------------------ */
 const MISSION_LINKS = {
     profil: '/mentee/profil',
     jadwal: '/mentee/cari-mentor',
@@ -647,10 +620,8 @@ function MisiDanKuis({ userRole = 'mentee' }) {
     const hasToken = !!tokenStore.get() && !session?.demo;
 
     const database = useDb();
-    const [tab, setTab] = useState('proses');
     const [quizOpen, setQuizOpen] = useState(false);
 
-    // Server gamification state
     const [serverMissions, setServerMissions] = useState(null);
     const [serverQuiz, setServerQuiz] = useState(null);
 
@@ -664,7 +635,6 @@ function MisiDanKuis({ userRole = 'mentee' }) {
                 setServerQuiz(qRes);
             }
         } catch {
-            /* abaikan error sementara */
         }
     }, [hasToken, role]);
 
@@ -682,7 +652,6 @@ function MisiDanKuis({ userRole = 'mentee' }) {
             : null)
         : (gami.quizResults[quizHarianId] || null);
 
-    // state mentor fallback (mode demo)
     const [bank, setBank] = useState(INITIAL_BANK);
     const [selectedFakultas, setSelectedFakultas] = useState('ALL');
     const [builderOpen, setBuilderOpen] = useState(false);
@@ -702,7 +671,6 @@ function MisiDanKuis({ userRole = 'mentee' }) {
         return () => clearTimeout(t);
     }, [toast]);
 
-    /* ---------- turunan state mentee ---------- */
     const localStats = hitungGamifikasi(database);
     const level = hasToken ? (serverMissions?.stats?.level ?? 1) : localStats.level;
     const xpInLevel = hasToken ? (serverMissions?.stats?.xp_in_level ?? 0) : localStats.xpInLevel;
@@ -722,10 +690,6 @@ function MisiDanKuis({ userRole = 'mentee' }) {
 
     const claimedCount = missions.filter((m) => m.claimed).length;
     const allClaimed = missions.length > 0 && claimedCount === missions.length;
-    const visibleMissions =
-        tab === 'proses'
-            ? missions.filter((m) => !m.claimed)
-            : missions.filter((m) => m.claimed);
     const quizQuestions = hasToken
         ? (serverQuiz?.questions || []).map((q) => ({
             id: q.id,
@@ -736,7 +700,6 @@ function MisiDanKuis({ userRole = 'mentee' }) {
         }))
         : bank.slice(0, 3);
 
-    /* ---------- handler mentee ---------- */
     const claimMission = (id) => {
         if (hasToken) return;
         const target = missions.find((m) => m.id === id);
@@ -771,7 +734,6 @@ function MisiDanKuis({ userRole = 'mentee' }) {
         setToast(`Kuis selesai! +${res.xp} XP`);
     };
 
-    /* ---------- handler mentor ---------- */
     const openBuilder = (id = null) => {
         setEditingId(id);
         setBuilderOpen(true);
@@ -813,41 +775,18 @@ function MisiDanKuis({ userRole = 'mentee' }) {
 
     return (
         <section className="w-full">
-            {/* ================= TAMPILAN MENTOR / MENTEE ================= */}
 
-            {/* ================= TAMPILAN MENTEE ================= */}
             {role === 'mentee' && (
                 <div className="mx-auto w-full max-w-md rounded-3xl bg-secondary p-5 text-white shadow-md">
-                    {/* tab switch */}
-                    <div className="flex items-center justify-between gap-1 rounded-full border border-white/20 bg-white/10 p-1">
-                        <span className="pl-3 text-[11px] font-bold uppercase tracking-wider text-accent">
+                    <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-accent">
                             Misi &amp; XP
                         </span>
-                        <div className="flex items-center gap-1">
-                            <button
-                                type="button"
-                                onClick={() => setTab('proses')}
-                                className={`rounded-full px-3.5 py-1.5 text-sm font-bold transition-all duration-200 ${tab === 'proses'
-                                        ? 'bg-accent text-primary shadow-sm'
-                                        : 'text-accent hover:bg-white/10'
-                                    }`}
-                            >
-                                Dalam Proses
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => setTab('diklaim')}
-                                className={`rounded-full px-3.5 py-1.5 text-sm font-bold transition-all duration-200 ${tab === 'diklaim'
-                                        ? 'bg-accent text-primary shadow-sm'
-                                        : 'text-accent hover:bg-white/10'
-                                    }`}
-                            >
-                                Semua Diklaim
-                            </button>
-                        </div>
+                        <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-bold">
+                            {claimedCount} / {missions.length} Selesai
+                        </span>
                     </div>
 
-                    {/* streak */}
                     <div className="mt-4 flex flex-col items-center text-center">
                         <div className="flex items-center gap-6">
                             <div className="flex h-16 w-16 items-center justify-center rounded-xl bg-white/10">
@@ -863,7 +802,6 @@ function MisiDanKuis({ userRole = 'mentee' }) {
                         </p>
                     </div>
 
-                    {/* level & xp */}
                     <div className="mt-5 flex items-center justify-between text-xs font-bold uppercase tracking-wider text-accent">
                         <span>Level {level}</span>
                         <span>
@@ -885,7 +823,6 @@ function MisiDanKuis({ userRole = 'mentee' }) {
                         <span>Total {totalXp} XP</span>
                     </p>
 
-                    {/* kuis harian: sumber XP yang bisa dikerjakan kapan saja */}
                     <button
                         type="button"
                         onClick={() => setQuizOpen(true)}
@@ -900,77 +837,55 @@ function MisiDanKuis({ userRole = 'mentee' }) {
                             : 'Kerjakan Kuis Harian'}
                     </button>
 
-                    {/* daftar misi */}
                     <div className="mt-5 rounded-2xl bg-black/15 p-4">
                         <div className="flex items-center justify-between">
                             <h3 className="text-base font-bold">
-                                {tab === 'proses'
-                                    ? claimedCount === 0
-                                        ? 'Misi Pertamamu'
-                                        : 'Misi Tersisa'
-                                    : allClaimed
-                                        ? 'Semua Misi Selesai'
-                                        : 'Misi Selesai'}
+                                {allClaimed ? 'Semua Misi Selesai' : 'Misi Pertamamu'}
                             </h3>
-                            {tab === 'proses' ? (
-                                <Sparkles size={18} className="text-accent" />
-                            ) : (
-                                <Check size={18} className="text-accent" />
-                            )}
+                            <Sparkles size={18} className="text-accent" />
                         </div>
 
-                        {visibleMissions.length === 0 ? (
-                            <p className="py-4 text-center text-sm text-white/80">
-                                {tab === 'proses'
-                                    ? 'Semua misi sudah selesai otomatis. Cek tab Semua Diklaim ya!'
-                                    : 'Belum ada misi yang selesai.'}
-                            </p>
-                        ) : (
-                            <ul className="mt-2 divide-y divide-white/10">
-                                {visibleMissions.map((m) => (
-                                    <li key={m.id}>
-                                        {tab === 'proses' ? (
-                                            hasToken ? (
-                                                <Link
-                                                    to={MISSION_LINKS[m.id] || '/mentee/profil'}
-                                                    className="flex w-full items-center gap-3 py-3 text-left transition-all duration-200 hover:bg-white/5"
-                                                >
-                                                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-white/40" />
-                                                    <span className="flex-1 text-sm">{m.title}</span>
-                                                    <span className="text-right text-xs font-semibold text-accent">
-                                                        {m.coins > 0 && <span className="block text-accentYellow">+{m.coins} Koin</span>}
-                                                        +{m.xp} XP
-                                                    </span>
-                                                </Link>
-                                            ) : (
-                                                <button
-                                                    type="button"
-                                                    onClick={() => claimMission(m.id)}
-                                                    className="flex w-full items-center gap-3 py-3 text-left transition-all duration-200 hover:bg-white/5"
-                                                >
-                                                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-white/40" />
-                                                    <span className="flex-1 text-sm">{m.title}</span>
-                                                    <span className="text-sm font-semibold text-accent">
-                                                        +{m.xp} XP
-                                                    </span>
-                                                </button>
-                                            )
-                                        ) : (
-                                            <div className="flex w-full items-center gap-3 py-3">
-                                                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-accentYellow text-primary">
-                                                    <Check size={14} strokeWidth={3} />
-                                                </span>
-                                                <span className="flex-1 text-sm">{m.title}</span>
-                                                <span className="text-xs font-bold text-white">Selesai</span>
-                                            </div>
-                                        )}
-                                    </li>
-                                ))}
-                            </ul>
-                        )}
+                        <ul className="mt-2 divide-y divide-white/10">
+                            {missions.map((m) => (
+                                <li key={m.id}>
+                                    {m.claimed ? (
+                                        <div className="flex w-full items-center gap-3 py-3">
+                                            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-accentYellow text-primary">
+                                                <Check size={14} strokeWidth={3} />
+                                            </span>
+                                            <span className="flex-1 text-sm line-through text-white/60">{m.title}</span>
+                                            <span className="text-xs font-bold text-white">Selesai</span>
+                                        </div>
+                                    ) : hasToken ? (
+                                        <Link
+                                            to={MISSION_LINKS[m.id] || '/mentee/profil'}
+                                            className="flex w-full items-center gap-3 py-3 text-left transition-all duration-200 hover:bg-white/5"
+                                        >
+                                            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-white/40" />
+                                            <span className="flex-1 text-sm">{m.title}</span>
+                                            <span className="text-right text-xs font-semibold text-accent">
+                                                {m.coins > 0 && <span className="block text-accentYellow">+{m.coins} Koin</span>}
+                                                +{m.xp} XP
+                                            </span>
+                                        </Link>
+                                    ) : (
+                                        <button
+                                            type="button"
+                                            onClick={() => claimMission(m.id)}
+                                            className="flex w-full items-center gap-3 py-3 text-left transition-all duration-200 hover:bg-white/5"
+                                        >
+                                            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-white/40" />
+                                            <span className="flex-1 text-sm">{m.title}</span>
+                                            <span className="text-sm font-semibold text-accent">
+                                                +{m.xp} XP
+                                            </span>
+                                        </button>
+                                    )}
+                                </li>
+                            ))}
+                        </ul>
                     </div>
 
-                    {/* tombol peti poin */}
                     <button
                         type="button"
                         disabled={!allClaimed || chestClaimed}
@@ -999,7 +914,6 @@ function MisiDanKuis({ userRole = 'mentee' }) {
                 </div>
             )}
 
-            {/* ================= TAMPILAN MENTOR (MISI ONBOARDING) ================= */}
             {role === 'mentor' && hasToken && (
                 <div className="mx-auto w-full max-w-md rounded-3xl bg-secondary p-5 text-white shadow-md">
                     <div className="flex items-center justify-between">
@@ -1052,10 +966,33 @@ function MisiDanKuis({ userRole = 'mentee' }) {
                         <BookOpen size={16} />
                         Kelola Bank Soal
                     </Link>
+
+                    <div className="mt-4 rounded-2xl bg-black/15 p-3.5">
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-accent">
+                            Lencana Reputasi Mentor
+                        </p>
+                        {Array.isArray(serverMissions?.badges) && serverMissions.badges.length > 0 ? (
+                            <div className="mt-2 flex flex-wrap gap-2">
+                                {serverMissions.badges.map((b) => (
+                                    <span
+                                        key={b.code}
+                                        title={b.description}
+                                        className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-xs font-bold text-primary"
+                                    >
+                                        <Trophy size={12} className="text-secondary" />
+                                        {b.name}
+                                    </span>
+                                ))}
+                            </div>
+                        ) : (
+                            <p className="mt-1 text-xs text-white/75">
+                                Selesaikan sesi bimbingan untuk membuka lencana Mentor Aktif, Mentor Terpercaya, dan Mentor Berpengalaman.
+                            </p>
+                        )}
+                    </div>
                 </div>
             )}
 
-            {/* ================= TAMPILAN MENTOR (FALLBACK DEMO) ================= */}
             {role === 'mentor' && !hasToken && (
                 <div id="bank-soal-mentor" className="mx-auto w-full max-w-2xl rounded-2xl border border-accent/70 bg-white p-5 shadow-sm transition-all duration-200 hover:border-accent">
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -1083,7 +1020,6 @@ function MisiDanKuis({ userRole = 'mentee' }) {
                         </button>
                     </div>
 
-                    {/* Filter Fakultas */}
                     <div className="mt-4 flex flex-wrap items-center gap-2 rounded-xl bg-lightBg p-2.5">
                         <span className="text-xs font-bold text-primary">Fakultas:</span>
                         <div className="flex flex-wrap items-center gap-1.5">
@@ -1186,7 +1122,6 @@ function MisiDanKuis({ userRole = 'mentee' }) {
                 </div>
             )}
 
-            {/* ---------------- MODAL ---------------- */}
             {role === 'mentee' && quizOpen && (
                 <QuizModal
                     questions={quizQuestions}
@@ -1207,7 +1142,6 @@ function MisiDanKuis({ userRole = 'mentee' }) {
                 />
             )}
 
-            {/* ---------------- TOAST ---------------- */}
             {toast && (
                 <div className="fixed bottom-4 left-1/2 z-[60] flex -translate-x-1/2 items-center gap-2 rounded-full border border-accent/70 bg-white px-4 py-2 text-xs font-semibold text-primary shadow-md transition-all duration-200">
                     <Target size={14} className="text-secondary" />

@@ -8,8 +8,8 @@ use App\Services\AccountService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
-/** Peninjauan akun oleh admin verifikator dan super admin. */
 class AdminUserController extends Controller
 {
     use HandlesRuleErrors;
@@ -38,16 +38,55 @@ class AdminUserController extends Controller
 
         if (! empty($data['q'])) {
             $like = '%'.str_replace(['%', '_'], ['\\%', '\\_'], $data['q']).'%';
-            $q->where(fn ($w) => $w->where('name', 'like', $like)->orWhere('email', 'like', $like));
+            $q->where(fn ($w) => $w
+                ->where('name', 'like', $like)
+                ->orWhere('email', 'like', $like)
+                ->orWhere('prodi', 'like', $like)
+                ->orWhere('campus', 'like', $like)
+                ->orWhere('role', 'like', $like));
         }
 
         $page = $q->paginate(20);
-        $violations = DB::table('mentor_violations')->whereIn('mentor_id', collect($page->items())->pluck('id'))
-            ->selectRaw('mentor_id, COUNT(*) AS n')->groupBy('mentor_id')->pluck('n', 'mentor_id');
+        $ids = collect($page->items())->pluck('id');
+
+        $violations = $ids->isEmpty()
+            ? collect()
+            : DB::table('mentor_violations')->whereIn('mentor_id', $ids)
+                ->selectRaw('mentor_id, COUNT(*) AS n')->groupBy('mentor_id')->pluck('n', 'mentor_id');
+
+        $violations30d = $ids->isEmpty()
+            ? collect()
+            : DB::table('mentor_violations')
+                ->whereIn('mentor_id', $ids)
+                ->where('created_at', '>=', now()->subDays(30))
+                ->selectRaw('mentor_id, COUNT(*) AS n')
+                ->groupBy('mentor_id')
+                ->pluck('n', 'mentor_id');
+
+        $latestReviews = collect();
+        if ($ids->isNotEmpty() && Schema::hasTable('account_reviews')) {
+            $reviews = DB::table('account_reviews')
+                ->whereIn('user_id', $ids)
+                ->orderByDesc('id')
+                ->get(['id', 'user_id', 'trigger_type', 'status', 'summary', 'decision', 'reviewed_at']);
+            foreach ($reviews as $rev) {
+                if (! $latestReviews->has($rev->user_id)) {
+                    $latestReviews->put($rev->user_id, [
+                        'id' => (int) $rev->id,
+                        'trigger_type' => $rev->trigger_type,
+                        'status' => $rev->status,
+                        'summary' => $rev->summary,
+                        'decision' => $rev->decision,
+                    ]);
+                }
+            }
+        }
 
         return response()->json([
             'data' => collect($page->items())->map(fn (User $u) => $this->present($u) + [
                 'violations' => (int) ($violations[$u->id] ?? 0),
+                'violations_30d' => (int) ($violations30d[$u->id] ?? 0),
+                'account_review' => $latestReviews->get($u->id),
             ])->values(),
             'meta' => $this->pageMeta($page),
         ]);
@@ -87,15 +126,23 @@ class AdminUserController extends Controller
         $data = $request->validate([
             'status' => ['required', 'in:active,suspended,blocked'],
             'reason' => ['nullable', 'string', 'max:500'],
+            'balance_disposition' => ['nullable', 'string', 'max:500'],
         ]);
 
         return $this->run(function () use ($request, $id, $data) {
-            $r = $this->accounts->setStatus($request->user(), $id, $data['status'], $data['reason'] ?? null);
+            $r = $this->accounts->setStatus(
+                $request->user(),
+                $id,
+                $data['status'],
+                $data['reason'] ?? null,
+                $data['balance_disposition'] ?? null
+            );
 
             return response()->json([
                 'message' => 'Status akun diubah menjadi '.$data['status'].'.',
                 'user' => $this->present($r['user']),
                 'previous_status' => $r['from'],
+                'cancelled_bookings' => $r['cancelled_bookings'] ?? 0,
                 'active_bookings' => $r['active_bookings'],
             ]);
         });
@@ -109,6 +156,7 @@ class AdminUserController extends Controller
             'email' => $u->email,
             'role' => $u->role,
             'campus' => $u->campus,
+            'prodi' => $u->prodi,
             'account_status' => $u->account_status,
             'created_at' => $u->created_at?->utc()->toIso8601String(),
         ];

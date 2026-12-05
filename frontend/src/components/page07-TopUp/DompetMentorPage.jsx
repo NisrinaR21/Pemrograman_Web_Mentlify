@@ -1,6 +1,18 @@
-// src/components/page07-dompet/DompetMentorPage.jsx
-import { useState, useEffect, useRef } from "react";
-import { PaketTopUp, ModalInvoice, PAKET_LIST, WAKTU_BAYAR_AWAL } from "./DompetMenteePage.jsx";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { PaketTopUp, ModalInvoice, TabelRiwayat, formatTxWaktu, PAKET_LIST, WAKTU_BAYAR_AWAL } from "./DompetMenteePage.jsx";
+import { tokenStore } from "../../api/client.js";
+import { refreshSessionProfile, useSession } from "../../api/session.js";
+import {
+    getWallet,
+    getWalletPackages,
+    getWalletTransactions,
+    createTopup,
+    simulatePayTopup,
+    getMentorBankAccount,
+    saveMentorBankAccount,
+    listMentorPayouts,
+    createMentorPayout,
+} from "../../api/wallet.js";
 import {
     Bell,
     ArrowUpRight,
@@ -17,28 +29,22 @@ import {
     AlertCircle,
 } from "lucide-react";
 
-/* ------------------------------------------------------------------ */
-/*  Font styling (selaras dengan font-sans sistem Mentlify)            */
-/* ------------------------------------------------------------------ */
 const FONT_IMPORT = "";
 const HEAD_FONT = {};
 const BODY_FONT = {};
 
-/* ------------------------------------------------------------------ */
-/*  Konstanta & data dummy                                             */
-/* ------------------------------------------------------------------ */
 const KURS_PER_KOIN = 1000;
 const MIN_TARIK = 100;
 const BIAYA_ADMIN = 0.05;
 const NAMA_MENTOR = "Farhan Akbar";
 
 const NAV_ITEMS = ["Dasbor", "Cari Mentor", "Jadwal Sesi", "Rating", "Profil"];
-const RBAC_ITEMS = ["Mentor", "Admin Verifikator", "Admin Keuangan"];
+const RBAC_ITEMS = ["Mentor", "Mentor Verifier", "Finance Admin"];
 
 const SALDO_AWAL = {
     utama: 120,
     promo: 17,
-    tertahan: 20, // escrow booking
+    tertahan: 20,
     redeemable: 340,
     payoutTertahan: 100,
 };
@@ -74,14 +80,11 @@ const STATUS_STYLE = {
     gagal: "bg-red-500 text-white",
 };
 
-/* ------------------------------------------------------------------ */
-/*  Helper                                                             */
-/* ------------------------------------------------------------------ */
 const formatRupiah = (angka) => "Rp " + Number(angka).toLocaleString("id-ID");
 
-const sensorNomor = (nomor) => {
-    const akhir = nomor.slice(-4);
-    return `•••• •••• ${akhir}`;
+const sensorNomor = (nomor = "", last4 = "") => {
+    const akhir = String(last4 || nomor).slice(-4);
+    return akhir ? `•••• •••• ${akhir}` : "•••• ••••";
 };
 
 const hitungPayout = (koin) => {
@@ -90,8 +93,6 @@ const hitungPayout = (koin) => {
     return { bruto, biaya, bersih: bruto - biaya };
 };
 
-/*  Sub-komponen: Banner (Tampilan Dompet)                             */
-/* ------------------------------------------------------------------ */
 function BannerKoin({ onTopUp }) {
     return (
         <section className="relative overflow-hidden bg-secondary text-white rounded-3xl p-8 shadow-sm">
@@ -102,7 +103,7 @@ function BannerKoin({ onTopUp }) {
                         Dompet Koin Mentlify
                     </h1>
                     <p className="text-sm mt-4 text-white/90 leading-relaxed">
-                        Kelola saldo, lot promo FEFO, pembelian paket, dan seluruh mutasi transaksi dalam satu tempat.
+                        Kelola saldo, rincian koin promo, pembelian paket, dan seluruh mutasi transaksi dalam satu tempat.
                     </p>
                 </div>
                 <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3 self-start lg:self-center">
@@ -134,13 +135,9 @@ function BannerKoin({ onTopUp }) {
     );
 }
 
-/* ------------------------------------------------------------------ */
-/*  Sub-komponen: Grid 4 Kartu Saldo Mentor (Tampilan Dompet)          */
-/* ------------------------------------------------------------------ */
 function GridSaldoMentor({ saldo, onTarikDana }) {
     return (
         <section className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
-            {/* 1. Koin Utama */}
             <div className="bg-white rounded-2xl border border-accent/70 p-5 shadow-sm flex flex-col transition-all duration-200 hover:border-accent hover:shadow-md">
                 <span className="w-10 h-10 rounded-xl bg-lightBg text-secondary flex items-center justify-center">
                     <Wallet size={18} />
@@ -157,13 +154,12 @@ function GridSaldoMentor({ saldo, onTarikDana }) {
                 </p>
             </div>
 
-            {/* 2. Koin Promo Aktif */}
             <div className="bg-lightBg rounded-2xl border border-secondary p-5 shadow-sm flex flex-col transition-all duration-200 hover:shadow-md">
                 <span className="w-10 h-10 rounded-xl bg-secondary text-white flex items-center justify-center">
                     <Sparkles size={18} />
                 </span>
                 <p className="mt-5 text-xs font-bold text-slate-500 tracking-wider uppercase" style={HEAD_FONT}>
-                    Koin Promo Aktif • FEFO
+                    Koin Promo Aktif
                 </p>
                 <p className="mt-2 text-primary">
                     <span className="text-3xl font-bold">{saldo.promo}</span>{" "}
@@ -174,7 +170,6 @@ function GridSaldoMentor({ saldo, onTarikDana }) {
                 </p>
             </div>
 
-            {/* 3. Koin Tertahan */}
             <div className="bg-white rounded-2xl border border-accent/70 p-5 shadow-sm flex flex-col transition-all duration-200 hover:border-accent hover:shadow-md">
                 <span className="w-10 h-10 rounded-xl bg-lightBg text-secondary flex items-center justify-center">
                     <Lock size={18} />
@@ -191,7 +186,6 @@ function GridSaldoMentor({ saldo, onTarikDana }) {
                 </p>
             </div>
 
-            {/* 4. Pendapatan Mentor */}
             <div className="bg-primary text-white rounded-2xl border border-primary p-5 shadow-sm flex flex-col transition-all duration-200 hover:shadow-md">
                 <span className="w-10 h-10 rounded-xl bg-accent text-primary flex items-center justify-center">
                     <Coins size={18} />
@@ -226,13 +220,9 @@ function GridSaldoMentor({ saldo, onTarikDana }) {
     );
 }
 
-/* ------------------------------------------------------------------ */
-/*  Sub-komponen: Header Payout (judul + saldo)                        */
-/* ------------------------------------------------------------------ */
 function HeaderPayout({ saldo, onKembali }) {
     return (
         <div>
-            {/* Tombol kembali di kiri (selaras semua page) */}
             <div className="mb-4">
                 <button
                     type="button"
@@ -244,7 +234,6 @@ function HeaderPayout({ saldo, onKembali }) {
                 </button>
             </div>
 
-            {/* Judul Halaman */}
             <div>
                 <p className="text-xs font-bold text-secondary tracking-widest uppercase">
                     Pencairan Dana
@@ -257,7 +246,6 @@ function HeaderPayout({ saldo, onKembali }) {
                 </p>
             </div>
 
-            {/* Kartu saldo */}
             <section className="mt-6 bg-primary text-white rounded-3xl p-7 shadow-sm grid grid-cols-1 sm:grid-cols-2 gap-6 sm:gap-0">
                 <div className="sm:pr-8 sm:border-r sm:border-white/20">
                     <p className="text-[11px] font-bold text-accent tracking-wider uppercase">
@@ -277,17 +265,14 @@ function HeaderPayout({ saldo, onKembali }) {
                         <span className="text-4xl font-bold">{saldo.payoutTertahan}</span>{" "}
                         <span className="text-lg text-accent">Koin</span>
                     </p>
-                    <p className="text-sm mt-2 text-white/90">Sedang diproses oleh admin keuangan</p>
+                    <p className="text-sm mt-2 text-white/90">Sedang diproses oleh Finance Admin</p>
                 </div>
             </section>
         </div>
     );
 }
 
-/* ------------------------------------------------------------------ */
-/*  Sub-komponen: Kartu Rekening Tujuan Aktif                          */
-/* ------------------------------------------------------------------ */
-function KartuRekening({ rekening, onTambah }) {
+function KartuRekening({ rekening, onTambah, payoutAktif = false }) {
     return (
         <section className="bg-white rounded-2xl border border-accent/70 p-5 shadow-sm">
             <div className="flex items-start justify-between gap-3">
@@ -311,12 +296,12 @@ function KartuRekening({ rekening, onTambah }) {
                     (rekening.terverifikasi ? (
                         <span className="rounded-full bg-lightBg text-primary text-xs font-bold px-3 py-1.5 flex items-center gap-1.5 shrink-0">
                             <Check size={14} />
-                            Terverifikasi Admin Keuangan
+                            Terverifikasi Finance Admin
                         </span>
                     ) : (
                         <span className="rounded-full bg-amber-100 text-amber-800 text-xs font-semibold px-3 py-1.5 flex items-center gap-1.5 shrink-0">
                             <Clock size={14} />
-                            Menunggu verifikasi
+                            Menunggu verifikasi payout pertama
                         </span>
                     ))}
             </div>
@@ -326,7 +311,7 @@ function KartuRekening({ rekening, onTambah }) {
                     <div className="grid grid-cols-[1fr_auto] gap-3 mt-6">
                         <div className="bg-lightBg rounded-xl p-4">
                             <p className="text-xs text-slate-500">Nomor rekening</p>
-                            <p className="text-xl text-primary mt-1 tracking-wide">{sensorNomor(rekening.nomor)}</p>
+                            <p className="text-xl text-primary mt-1 tracking-wide">{rekening.masked || sensorNomor(rekening.nomor, rekening.last4)}</p>
                         </div>
                         <div className="bg-lightBg rounded-xl p-4">
                             <p className="text-xs text-slate-500">Nama Pemilik</p>
@@ -337,10 +322,20 @@ function KartuRekening({ rekening, onTambah }) {
                         <button
                             type="button"
                             onClick={onTambah}
-                            className="rounded-full border border-secondary text-secondary bg-white hover:bg-secondary/10 font-bold px-4 py-2 text-xs transition-all duration-200"
+                            disabled={payoutAktif}
+                            className={`rounded-full border font-bold px-4 py-2 text-xs transition-all duration-200 ${
+                                payoutAktif
+                                    ? "border-slate-200 text-slate-400 bg-slate-50 cursor-not-allowed"
+                                    : "border-secondary text-secondary bg-white hover:bg-secondary/10"
+                            }`}
                         >
                             Tambah / Ganti Rekening
                         </button>
+                        {payoutAktif && (
+                            <span className="text-[11px] font-medium text-amber-700">
+                                Terkunci sementara selama ada pengajuan payout yang masih diproses.
+                            </span>
+                        )}
                     </div>
                 </>
             ) : (
@@ -370,19 +365,19 @@ function KartuRekening({ rekening, onTambah }) {
     );
 }
 
-/* ------------------------------------------------------------------ */
-/*  Sub-komponen: Form Tambah / Ganti Rekening                         */
-/* ------------------------------------------------------------------ */
-function FormRekening({ onSimpan, fokusSignal, rekeningAda }) {
+function FormRekening({ onSimpan, fokusSignal, rekeningAda, defaultNama = NAMA_MENTOR, payoutAktif = false, saving = false, errorMsg = "" }) {
     const [tipe, setTipe] = useState("bank");
     const [penyedia, setPenyedia] = useState(PENYEDIA.bank[0]);
     const [nomor, setNomor] = useState("");
-    const [nama, setNama] = useState(NAMA_MENTOR);
+    const [nama, setNama] = useState(defaultNama);
     const [tersimpan, setTersimpan] = useState(false);
     const nomorRef = useRef(null);
     const wadahRef = useRef(null);
 
-    // Fokus ke input nomor saat tombol "Tambah / Ganti Rekening" ditekan
+    useEffect(() => {
+        if (defaultNama) setNama(defaultNama);
+    }, [defaultNama]);
+
     useEffect(() => {
         if (fokusSignal === 0) return;
         if (wadahRef.current) wadahRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -395,13 +390,15 @@ function FormRekening({ onSimpan, fokusSignal, rekeningAda }) {
         setTersimpan(false);
     };
 
-    const bisaSimpan = nomor.trim().length > 0 && nama.trim().length > 0;
+    const bisaSimpan = !payoutAktif && !saving && nomor.trim().length >= 5 && nama.trim().length > 0;
 
-    const simpan = () => {
+    const simpan = async () => {
         if (!bisaSimpan) return;
-        onSimpan({ tipe, penyedia, nomor, nama: nama.trim(), terverifikasi: false });
-        setNomor("");
-        setTersimpan(true);
+        const ok = await onSimpan({ tipe, penyedia, nomor, nama: nama.trim() });
+        if (ok !== false) {
+            setNomor("");
+            setTersimpan(true);
+        }
     };
 
     const inputKelas =
@@ -423,7 +420,6 @@ function FormRekening({ onSimpan, fokusSignal, rekeningAda }) {
                 </div>
             </div>
 
-            {/* Toggle tipe */}
             <div className="mt-5 rounded-full bg-lightBg p-1 grid grid-cols-2 gap-1" style={HEAD_FONT}>
                 {[
                     { id: "bank", label: "Rekening Bank" },
@@ -478,7 +474,7 @@ function FormRekening({ onSimpan, fokusSignal, rekeningAda }) {
             />
             <p className="text-xs text-slate-500 mt-2 flex items-center gap-1.5">
                 <Lock size={12} />
-                Disimpan terenkripsi AES-256
+                Disimpan secara aman dan terenkripsi
             </p>
 
             <label className="block mt-4 text-sm font-bold text-primary" htmlFor="nama-pemilik">
@@ -500,10 +496,18 @@ function FormRekening({ onSimpan, fokusSignal, rekeningAda }) {
                         Ketentuan Rekening
                     </p>
                     <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
-                        Mengganti rekening memerlukan verifikasi ulang oleh tim verifikasi dan tidak memengaruhi penarikan yang sedang berjalan.
+                        {payoutAktif
+                            ? "Pengubahan rekening dikunci sementara karena ada pengajuan payout yang masih menunggu proses Finance Admin."
+                            : "Mengganti rekening tidak dapat dilakukan saat ada pengajuan payout aktif, dan status terverifikasi akan diperbarui setelah pencairan berikutnya berhasil."}
                     </p>
                 </div>
             </div>
+
+            {errorMsg && (
+                <p className="mt-3 rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700 font-semibold">
+                    {errorMsg}
+                </p>
+            )}
 
             {bisaSimpan ? (
                 <button
@@ -512,7 +516,7 @@ function FormRekening({ onSimpan, fokusSignal, rekeningAda }) {
                     className="mt-4 w-full rounded-full bg-secondary hover:brightness-110 text-white font-medium px-4 py-2.5 text-sm flex items-center justify-center gap-2 transition-all duration-200 shadow-sm"
                     style={HEAD_FONT}
                 >
-                    Simpan Rekening
+                    {saving ? "Menyimpan..." : "Simpan Rekening"}
                 </button>
             ) : (
                 <button
@@ -521,7 +525,7 @@ function FormRekening({ onSimpan, fokusSignal, rekeningAda }) {
                     className="mt-4 w-full rounded-full bg-slate-200 text-slate-400 font-medium px-4 py-2.5 text-sm cursor-not-allowed select-none"
                     style={HEAD_FONT}
                 >
-                    Simpan Rekening
+                    {saving ? "Menyimpan..." : "Simpan Rekening"}
                 </button>
             )}
 
@@ -529,30 +533,26 @@ function FormRekening({ onSimpan, fokusSignal, rekeningAda }) {
                 <p className="mt-3 text-xs text-secondary flex items-center gap-1.5 font-semibold" style={HEAD_FONT}>
                     <CheckCircle2 size={14} />
                     {rekeningAda
-                        ? "Rekening baru tersimpan dan menunggu verifikasi Admin Keuangan."
-                        : "Rekening tersimpan."}
+                        ? "Rekening baru tersimpan. Status verifikasi akan diperbarui saat Finance Admin menyelesaikan pencairan."
+                        : "Rekening tersimpan dan siap digunakan untuk mengajukan penarikan dana."}
                 </p>
             )}
         </section>
     );
 }
 
-/* ------------------------------------------------------------------ */
-/*  Sub-komponen: Form Ajukan Penarikan Dana                           */
-/* ------------------------------------------------------------------ */
-function FormPayout({ saldo, rekening, nominal, onNominal, sukses, onAjukan }) {
+function FormPayout({ saldo, rekening, nominal, onNominal, sukses, onAjukan, minTarik = MIN_TARIK, submitting = false, errorMsg = "" }) {
     const koin = parseInt(nominal, 10) || 0;
     const { bruto, biaya, bersih } = hitungPayout(koin);
 
     let galat = null;
-    if (nominal !== "" && koin < MIN_TARIK) galat = `Minimum penarikan ${MIN_TARIK} Koin.`;
+    if (nominal !== "" && koin < minTarik) galat = `Minimum penarikan ${minTarik} Koin.`;
     else if (koin > saldo.redeemable) galat = `Melebihi saldo tersedia (${saldo.redeemable} Koin).`;
 
     let blokir = null;
     if (!rekening) blokir = "Tambahkan rekening tujuan terlebih dahulu.";
-    else if (!rekening.terverifikasi) blokir = "Rekening baru menunggu verifikasi Admin Keuangan.";
 
-    const bisaAjukan = !sukses && !galat && !blokir && koin >= MIN_TARIK;
+    const bisaAjukan = !submitting && !sukses && !galat && !blokir && koin >= minTarik;
 
     return (
         <section className="bg-white rounded-2xl border border-accent/70 p-5 shadow-sm">
@@ -610,7 +610,6 @@ function FormPayout({ saldo, rekening, nominal, onNominal, sukses, onAjukan }) {
                 </p>
             )}
 
-            {/* Rincian */}
             <div className="mt-4 rounded-xl bg-lightBg p-4">
                 <div className="flex items-center justify-between py-2 border-b border-accent/60 text-sm">
                     <span className="text-slate-500">Jumlah Koin Diajukan</span>
@@ -639,6 +638,13 @@ function FormPayout({ saldo, rekening, nominal, onNominal, sukses, onAjukan }) {
                 </p>
             )}
 
+            {errorMsg && (
+                <p className="mt-3 text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2 flex items-center gap-1.5">
+                    <AlertCircle size={14} className="shrink-0" />
+                    {errorMsg}
+                </p>
+            )}
+
             {sukses ? (
                 <>
                     <button
@@ -654,7 +660,7 @@ function FormPayout({ saldo, rekening, nominal, onNominal, sukses, onAjukan }) {
                         className="mt-3 text-xs text-secondary bg-secondary/10 rounded-xl px-3 py-2 flex items-center gap-1.5 font-semibold"
                     >
                         <CheckCircle2 size={14} className="shrink-0" />
-                        Pengajuan sedang menunggu verifikasi admin keuangan dan koin telah dipindahkan ke saldo proses penarikan.
+                        Pengajuan sedang menunggu verifikasi Finance Admin dan koin telah dipindahkan ke saldo proses penarikan.
                     </p>
                 </>
             ) : bisaAjukan ? (
@@ -674,16 +680,13 @@ function FormPayout({ saldo, rekening, nominal, onNominal, sukses, onAjukan }) {
                     className="mt-4 w-full rounded-full bg-slate-200 text-slate-400 font-medium px-4 py-2.5 text-sm cursor-not-allowed select-none"
                     style={HEAD_FONT}
                 >
-                    Ajukan Penarikan Dana
+                    {submitting ? "Mengirim Pengajuan..." : "Ajukan Penarikan Dana"}
                 </button>
             )}
         </section>
     );
 }
 
-/* ------------------------------------------------------------------ */
-/*  Sub-komponen: Riwayat Payout                                       */
-/* ------------------------------------------------------------------ */
 function RiwayatPayout({ data }) {
     return (
         <section className="bg-white rounded-2xl border border-accent/70 p-5 shadow-sm">
@@ -702,44 +705,49 @@ function RiwayatPayout({ data }) {
             </div>
 
             <ul className="mt-5">
-                {data.map((item, index) => (
-                    <li
-                        key={item.id}
-                        className={`py-3.5 transition-colors duration-200 hover:bg-[#F8FAF9] ${index > 0 ? "border-t border-slate-100" : ""
-                            }`}
-                    >
-                        <div className="flex items-center justify-between gap-3">
-                            <div>
-                                <p className="text-sm font-bold text-primary" style={HEAD_FONT}>
-                                    {item.id}
-                                </p>
-                                <p className="text-xs text-slate-500 mt-1">{item.tanggal}</p>
-                            </div>
-                            <div className="flex items-center gap-3">
-                                <span className="text-sm font-bold text-primary" style={HEAD_FONT}>
-                                    {item.koin} Koin
-                                </span>
-                                <span
-                                    className={`rounded-full px-3 py-1 text-xs font-semibold ${STATUS_STYLE[item.status]}`}
-                                    style={HEAD_FONT}
-                                >
-                                    {item.status}
-                                </span>
-                            </div>
-                        </div>
-                        {item.catatan && <p className="mt-2 text-xs text-red-600">{item.catatan}</p>}
+                {data.length === 0 ? (
+                    <li className="py-8 text-center text-sm text-slate-500">
+                        Belum ada pengajuan penarikan dana.
                     </li>
-                ))}
+                ) : (
+                    data.map((item, index) => (
+                        <li
+                            key={item.id}
+                            className={`py-3.5 transition-colors duration-200 hover:bg-[#F8FAF9] ${index > 0 ? "border-t border-slate-100" : ""
+                                }`}
+                        >
+                            <div className="flex items-center justify-between gap-3">
+                                <div>
+                                    <p className="text-sm font-bold text-primary" style={HEAD_FONT}>
+                                        {item.id}
+                                    </p>
+                                    <p className="text-xs text-slate-500 mt-1">{item.tanggal}</p>
+                                </div>
+                                <div className="flex items-center gap-3">
+                                    <span className="text-sm font-bold text-primary" style={HEAD_FONT}>
+                                        {item.koin} Koin
+                                    </span>
+                                    <span
+                                        className={`rounded-full px-3 py-1 text-xs font-semibold ${STATUS_STYLE[item.status] || "bg-slate-100 text-slate-700"}`}
+                                        style={HEAD_FONT}
+                                    >
+                                        {item.status}
+                                    </span>
+                                </div>
+                            </div>
+                            {item.catatan && <p className="mt-2 text-xs text-slate-600">{item.catatan}</p>}
+                        </li>
+                    ))
+                )}
             </ul>
         </section>
     );
 }
 
-/* ------------------------------------------------------------------ */
-/*  Halaman utama                                                      */
-/* ------------------------------------------------------------------ */
 export default function DompetMentorPage({ initialHalaman = "dompet" }) {
-    const [halaman, setHalaman] = useState(initialHalaman); // dompet | payout
+    const session = useSession();
+    const hasToken = Boolean(tokenStore.get()) && !session?.demo;
+    const [halaman, setHalaman] = useState(initialHalaman);
 
     useEffect(() => {
         if (initialHalaman) {
@@ -747,39 +755,179 @@ export default function DompetMentorPage({ initialHalaman = "dompet" }) {
         }
     }, [initialHalaman]);
 
-    const [rekening, setRekening] = useState(REKENING_AWAL);
-    const [saldo, setSaldo] = useState(SALDO_AWAL);
-    const [riwayat, setRiwayat] = useState(RIWAYAT_AWAL);
+    const [rekening, setRekening] = useState(() => (hasToken ? null : REKENING_AWAL));
+    const [hasActivePayout, setHasActivePayout] = useState(false);
+    const [savingBank, setSavingBank] = useState(false);
+    const [bankError, setBankError] = useState("");
+    const [saldo, setSaldo] = useState(() =>
+        hasToken
+            ? { utama: 0, promo: 0, tertahan: 0, redeemable: 0, payoutTertahan: 0 }
+            : SALDO_AWAL
+    );
+    const [riwayat, setRiwayat] = useState(() => (hasToken ? [] : RIWAYAT_AWAL));
+    const [txList, setTxList] = useState([]);
+    const [filterTx, setFilterTx] = useState("Semua");
+    const [packagesData, setPackagesData] = useState(PAKET_LIST);
+    const [minTarik, setMinTarik] = useState(MIN_TARIK);
     const [nominal, setNominal] = useState("100");
     const [sukses, setSukses] = useState(false);
-    const [rbac, setRbac] = useState("Mentor");
+    const [submittingPayout, setSubmittingPayout] = useState(false);
+    const [payoutError, setPayoutError] = useState("");
     const [fokusSignal, setFokusSignal] = useState(0);
 
-    // State untuk Paket Top-Up Mentor
     const [modalTopupTerbuka, setModalTopupTerbuka] = useState(false);
     const [paketTerpilih, setPaketTerpilih] = useState(null);
+    const [topupAktif, setTopupAktif] = useState(null);
     const [sisaDetik, setSisaDetik] = useState(WAKTU_BAYAR_AWAL);
     const [statusBayar, setStatusBayar] = useState("pending");
+    const [errorBayar, setErrorBayar] = useState("");
     const paketRef = useRef(null);
 
-    // Timer countdown modal invoice
+    const loadAll = useCallback(async () => {
+        if (!hasToken) return;
+        try {
+            const [mentorW, menteeW, payoutRes, pkgRes, txRes, bankRes] = await Promise.all([
+                getWallet("mentor"),
+                getWallet("mentee").catch(() => null),
+                listMentorPayouts(),
+                getWalletPackages(),
+                getWalletTransactions("Semua"),
+                getMentorBankAccount().catch(() => null),
+            ]);
+            setSaldo({
+                utama: Number(menteeW?.main ?? 0),
+                promo: Number(menteeW?.promo ?? 0),
+                tertahan: Number(menteeW?.held ?? 0),
+                redeemable: Number(mentorW?.redeemable ?? payoutRes?.balance?.redeemable ?? 0),
+                payoutTertahan: Number(mentorW?.held_payout ?? payoutRes?.balance?.held_payout ?? 0),
+            });
+            if (payoutRes?.rules?.min_coins) {
+                setMinTarik(Number(payoutRes.rules.min_coins));
+            }
+            const rawPayouts = Array.isArray(payoutRes?.data) ? payoutRes.data : [];
+            setRiwayat(
+                rawPayouts.map((p) => ({
+                    id: `#PY-${String(p.id).padStart(4, "0")}`,
+                    tanggal: p.created_at
+                        ? new Date(p.created_at).toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" })
+                        : "-",
+                    koin: Number(p.coins ?? 0),
+                    status: p.status === "menunggu" ? "menunggu_admin" : p.status === "dibayar" ? "berhasil" : "ditolak",
+                    catatan: p.review_note || (p.transfer_ref ? `Ref Transfer: ${p.transfer_ref}` : null),
+                }))
+            );
+            if (bankRes && "bank_account" in bankRes) {
+                const b = bankRes.bank_account;
+                setRekening(
+                    b
+                        ? {
+                              id: b.id,
+                              tipe: b.account_type || "bank",
+                              penyedia: b.bank_name,
+                              nama: b.account_name,
+                              last4: b.account_number_last4,
+                              masked: b.account_number_masked,
+                              terverifikasi: Boolean(b.is_verified),
+                          }
+                        : null
+                );
+                setHasActivePayout(Boolean(bankRes.has_active_payout));
+            } else {
+                setHasActivePayout(rawPayouts.some((p) => p.status === "menunggu"));
+            }
+            if (Array.isArray(pkgRes?.packages) && pkgRes.packages.length > 0) {
+                setPackagesData(
+                    pkgRes.packages.map((p, idx) => ({
+                        id: p.id,
+                        harga: Number(p.harga),
+                        utama: Number(p.utama),
+                        bonus: Number(p.bonus),
+                        label: p.label ?? null,
+                        orderNo: String(8821 + idx),
+                    }))
+                );
+            }
+            const rawTx = Array.isArray(txRes?.data) ? txRes.data : [];
+            setTxList(
+                rawTx.map((t) => ({
+                    id: t.id,
+                    waktu: formatTxWaktu(t.created_at),
+                    jenis: t.type,
+                    saldoJenis: t.balance_type || "-",
+                    mutasi: Number(t.amount),
+                    rupiah: t.amount_idr != null ? Number(t.amount_idr) : null,
+                    sesudah: Number(t.balance_after),
+                }))
+            );
+        } catch {
+        }
+    }, [hasToken]);
+
     useEffect(() => {
-        if (!modalTopupTerbuka) return;
+        if (hasToken) {
+            loadAll();
+        }
+    }, [hasToken, loadAll]);
+
+    useEffect(() => {
+        if (!modalTopupTerbuka) return undefined;
         const timer = setInterval(() => {
             setSisaDetik((prev) => (prev > 0 ? prev - 1 : 0));
         }, 1000);
         return () => clearInterval(timer);
     }, [modalTopupTerbuka]);
 
-    const bukaModalTopup = (paket) => {
+    const filteredTx = useMemo(() => {
+        if (filterTx === "Semua") return txList;
+        return txList.filter((r) => r.jenis === filterTx);
+    }, [txList, filterTx]);
+
+    const bukaModalTopup = async (paket) => {
         setPaketTerpilih(paket);
+        setTopupAktif(null);
+        setErrorBayar("");
         setSisaDetik(WAKTU_BAYAR_AWAL);
         setStatusBayar("pending");
         setModalTopupTerbuka(true);
+
+        if (hasToken) {
+            try {
+                const res = await createTopup(paket.id);
+                const topup = res?.topup;
+                if (topup) {
+                    setTopupAktif(topup);
+                    if (topup.expires_at) {
+                        const sec = Math.max(
+                            60,
+                            Math.floor((new Date(topup.expires_at).getTime() - Date.now()) / 1000)
+                        );
+                        setSisaDetik(sec);
+                    }
+                }
+            } catch (err) {
+                setErrorBayar(err?.message || "Gagal membuat invoice top-up.");
+            }
+        }
     };
 
-    const tutupModalTopup = () => {
-        setModalTopupTerbuka(false);
+    const tutupModalTopup = () => setModalTopupTerbuka(false);
+
+    const handleLanjutBayar = async () => {
+        setErrorBayar("");
+        if (!hasToken || !topupAktif?.id) {
+            setStatusBayar("redirect");
+            return;
+        }
+        setStatusBayar("redirect");
+        try {
+            await simulatePayTopup(topupAktif.id);
+            await loadAll();
+            await refreshSessionProfile().catch(() => {});
+            setStatusBayar("paid");
+        } catch (err) {
+            setStatusBayar("pending");
+            setErrorBayar(err?.message || "Gagal memproses pembayaran.");
+        }
     };
 
     const scrollKePaket = () => {
@@ -803,45 +951,76 @@ export default function DompetMentorPage({ initialHalaman = "dompet" }) {
         window.scrollTo({ top: 0, behavior: "smooth" });
     };
 
-    const kirimPayout = (koin) => {
-        const idBaru = "#PY-9022";
-        setSaldo((s) => ({
-            ...s,
-            redeemable: s.redeemable - koin,
-            payoutTertahan: s.payoutTertahan + koin,
-        }));
-        setRiwayat((r) => [
-            { id: idBaru, tanggal: "19 Mei 2026", koin, status: "menunggu_admin", catatan: null },
-            ...r,
-        ]);
-        setSukses(true);
+    const kirimPayout = async (koin) => {
+        setPayoutError("");
+        if (!hasToken) {
+            const idBaru = "#PY-9022";
+            setSaldo((s) => ({
+                ...s,
+                redeemable: s.redeemable - koin,
+                payoutTertahan: s.payoutTertahan + koin,
+            }));
+            setRiwayat((r) => [
+                { id: idBaru, tanggal: "19 Mei 2026", koin, status: "menunggu_admin", catatan: null },
+                ...r,
+            ]);
+            setSukses(true);
+            return;
+        }
+
+        if (!rekening || submittingPayout) return;
+        setSubmittingPayout(true);
+        try {
+            const payload = rekening.id ? { coins: koin } : {
+                coins: koin,
+                bank_name: rekening.penyedia,
+                account_name: rekening.nama,
+                account_number: rekening.nomor,
+            };
+            await createMentorPayout(payload);
+            setSukses(true);
+            await loadAll();
+        } catch (err) {
+            setPayoutError(err?.message || "Gagal mengajukan penarikan dana.");
+        } finally {
+            setSubmittingPayout(false);
+        }
     };
 
-    const resetSemua = () => {
-        setHalaman("dompet");
-        setRekening(REKENING_AWAL);
-        setSaldo(SALDO_AWAL);
-        setRiwayat(RIWAYAT_AWAL);
-        setNominal("100");
-        setSukses(false);
-        setRbac("Mentor");
-        setModalTopupTerbuka(false);
-        setPaketTerpilih(null);
-        window.scrollTo({ top: 0, behavior: "smooth" });
-    };
-
-    const simulasiSukses = () => {
-        if (sukses) return;
-        setHalaman("payout");
-        setRekening((r) => r || REKENING_AWAL);
-        setRekening((r) => (r && !r.terverifikasi ? { ...r, terverifikasi: true } : r));
-        setNominal("100");
-        kirimPayout(100);
-        window.scrollTo({ top: 0, behavior: "smooth" });
-    };
-
-    const simpanRekening = (rekeningBaru) => {
-        setRekening(rekeningBaru);
+    const simpanRekening = async (rekeningBaru) => {
+        setBankError("");
+        if (!hasToken) {
+            setRekening({ ...rekeningBaru, terverifikasi: false });
+            return true;
+        }
+        setSavingBank(true);
+        try {
+            const res = await saveMentorBankAccount({
+                account_type: rekeningBaru.tipe,
+                bank_name: rekeningBaru.penyedia,
+                account_name: rekeningBaru.nama,
+                account_number: rekeningBaru.nomor,
+            });
+            const b = res?.bank_account;
+            if (b) {
+                setRekening({
+                    id: b.id,
+                    tipe: b.account_type || "bank",
+                    penyedia: b.bank_name,
+                    nama: b.account_name,
+                    last4: b.account_number_last4,
+                    masked: b.account_number_masked,
+                    terverifikasi: Boolean(b.is_verified),
+                });
+            }
+            setHasActivePayout(Boolean(res?.has_active_payout));
+            return true;
+        } catch (err) {
+            setBankError(err?.message || "Gagal menyimpan rekening tujuan.");
+            return false;
+        } finally {
+            setSavingBank(false);
+        }
     };
 
     return (
@@ -855,7 +1034,15 @@ export default function DompetMentorPage({ initialHalaman = "dompet" }) {
                             paketTerpilih={modalTopupTerbuka && paketTerpilih ? paketTerpilih.id : null}
                             onBeli={bukaModalTopup}
                             sectionRef={paketRef}
+                            packages={packagesData}
                         />
+                        {hasToken && (
+                            <TabelRiwayat
+                                data={filteredTx}
+                                filterAktif={filterTx}
+                                onFilter={setFilterTx}
+                            />
+                        )}
                     </div>
                 ) : (
                     <div>
@@ -869,14 +1056,22 @@ export default function DompetMentorPage({ initialHalaman = "dompet" }) {
                                 <KartuRekening
                                     rekening={rekening}
                                     onTambah={() => setFokusSignal((n) => n + 1)}
+                                    payoutAktif={hasActivePayout}
                                 />
                                 <FormPayout
                                     saldo={saldo}
                                     rekening={rekening}
                                     nominal={nominal}
-                                    onNominal={setNominal}
+                                    onNominal={(val) => {
+                                        setNominal(val);
+                                        if (sukses) setSukses(false);
+                                        if (payoutError) setPayoutError("");
+                                    }}
                                     sukses={sukses}
                                     onAjukan={kirimPayout}
+                                    minTarik={minTarik}
+                                    submitting={submittingPayout}
+                                    errorMsg={payoutError}
                                 />
                             </div>
 
@@ -885,6 +1080,10 @@ export default function DompetMentorPage({ initialHalaman = "dompet" }) {
                                     onSimpan={simpanRekening}
                                     fokusSignal={fokusSignal}
                                     rekeningAda={Boolean(rekening)}
+                                    defaultNama={hasToken ? (session?.name || "") : NAMA_MENTOR}
+                                    payoutAktif={hasActivePayout}
+                                    saving={savingBank}
+                                    errorMsg={bankError}
                                 />
                                 <RiwayatPayout data={riwayat} />
                             </div>
@@ -898,8 +1097,10 @@ export default function DompetMentorPage({ initialHalaman = "dompet" }) {
                     paket={paketTerpilih}
                     sisaDetik={sisaDetik}
                     status={statusBayar}
+                    orderNoLabel={topupAktif?.order_no ? `#${topupAktif.order_no}` : undefined}
+                    errorMsg={errorBayar}
                     onTutup={tutupModalTopup}
-                    onLanjutBayar={() => setStatusBayar("redirect")}
+                    onLanjutBayar={handleLanjutBayar}
                 />
             )}
         </div>

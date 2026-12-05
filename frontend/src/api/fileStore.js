@@ -1,8 +1,3 @@
-/* ------------------------------------------------------------------ */
-/* Penyimpanan berkas unggahan (CV, KTM, ijazah) di IndexedDB.          */
-/* Local Storage terlalu kecil untuk berkas, jadi berkas disimpan di    */
-/* sini dan database hanya memuat metadata (nama, ukuran, jenis).       */
-/* ------------------------------------------------------------------ */
 const DB_NAME = 'mentlify_files';
 const STORE = 'files';
 

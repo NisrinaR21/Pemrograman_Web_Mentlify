@@ -2,7 +2,6 @@ import { api, tokenStore, ApiError } from './client.js';
 import { getSession } from './session.js';
 import { FAKULTAS_DATA } from '../components/page02-dasbor/MisiDanKuis.jsx';
 
-// Pemetaan antara bentuk soal di frontend dan di API.
 export const fromApi = (q) => ({
   id: q.id,
   fakultasKey: q.faculty,
@@ -24,10 +23,6 @@ export const toApi = (q) => ({
   xp: q.xp,
 });
 
-/* ------------------------------------------------------------------ */
-/* Penyimpanan lokal (dipakai saat masuk dengan akun demo / server mati) */
-/* Bank soal tersimpan di localStorage (mentlify_question_bank_v1).      */
-/* ------------------------------------------------------------------ */
 const LOCAL_KEY = 'mentlify_question_bank_v1';
 
 function soalAwal() {
@@ -43,18 +38,16 @@ function bacaLokal() {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) return parsed;
     }
-  } catch { /* abaikan */ }
+  } catch { }
   const awal = soalAwal();
   tulisLokal(awal);
   return awal;
 }
 
 function tulisLokal(list) {
-  try { localStorage.setItem(LOCAL_KEY, JSON.stringify(list)); } catch { /* penyimpanan penuh/diblokir */ }
+  try { localStorage.setItem(LOCAL_KEY, JSON.stringify(list)); } catch { }
 }
 
-// Pakai penyimpanan lokal bila: sesi demo (tanpa token server), server tidak bisa dihubungi,
-// atau endpoint tidak ada. Galat validasi / izin dari server asli tetap ditampilkan apa adanya.
 function pakaiLokal(err) {
   if (!tokenStore.get() && getSession()?.demo) return true;
   return err instanceof ApiError && (err.status === 0 || err.status === 404 || err.status >= 500);

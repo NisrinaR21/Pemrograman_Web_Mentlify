@@ -8,10 +8,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
-/**
- * Admin keuangan. Melihat: admin_keuangan dan super_admin. Membayar atau menolak: hanya admin_keuangan
- * (akun yang menyetujui payout tidak boleh memutus sengketa).
- */
 class AdminPayoutController extends Controller
 {
     use HandlesRuleErrors;
@@ -41,7 +37,7 @@ class AdminPayoutController extends Controller
         ]);
     }
 
-    public function show(int $id): JsonResponse
+    public function show(Request $request, int $id): JsonResponse
     {
         $p = DB::table('payouts')->find($id);
 
@@ -49,8 +45,16 @@ class AdminPayoutController extends Controller
             return response()->json(['message' => 'Payout tidak ditemukan.'], 404);
         }
 
+        $canReveal = $request->user()?->role === 'admin_keuangan';
+        if ($canReveal) {
+            $this->payouts->recordAccountAccess($request->user(), $p);
+        }
+
         return response()->json([
-            'payout' => $this->payouts->present($p) + ['mentor_name' => DB::table('users')->where('id', $p->mentor_id)->value('name')],
+            'payout' => $this->payouts->present($p, true, $canReveal) + [
+                'mentor_name' => DB::table('users')->where('id', $p->mentor_id)->value('name'),
+                'account_decrypted' => $canReveal,
+            ],
         ]);
     }
 
@@ -74,10 +78,6 @@ class AdminPayoutController extends Controller
         ]));
     }
 
-    /**
-     * Ringkasan keuangan platform: komisi sesi, koin yang tidak dikembalikan saat mentee membatalkan,
-     * biaya administrasi payout, dan antrean payout. Semua dihitung dari data yang sudah tercatat.
-     */
     public function summary(): JsonResponse
     {
         $kurs = (int) config('mentlify.kurs_per_koin');

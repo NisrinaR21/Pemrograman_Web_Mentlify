@@ -8,16 +8,11 @@ use App\Models\Topic;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 
-/**
- * Data contoh untuk mencoba pencarian mentor. Aman dijalankan berulang kali.
- * Jalankan setelah TopicSeeder dan AdminSeeder.
- * Semua akun memakai password: Passw0rdA
- */
 class DemoSeeder extends Seeder
 {
     public function run(): void
     {
-        // [email, nama, tarif, rating, jumlah ulasan, sesi selesai, batal 30h, topik, jadwal [hari, mulai, selesai]]
+
         $mentors = [
             ['demo.david@umrah.ac.id', 'David Bowie', 20, 5.00, 42, 40, 0, ['UI/UX', 'Product Design'], [[1, '14:00', '15:00'], [4, '19:00', '20:00']]],
             ['demo.kelly@umrah.ac.id', 'Kelly Victor', 15, 4.90, 30, 25, 1, ['UI/UX', 'Frontend'], [[2, '09:00', '11:00'], [5, '14:00', '16:00']]],
@@ -63,7 +58,6 @@ class DemoSeeder extends Seeder
             }
         }
 
-        // Mentee demo + topik yang diminati.
         $mentee = User::firstOrNew(['email' => 'tes@umrah.ac.id']);
         $mentee->name = $mentee->name ?: 'Tes Mentee';
         $mentee->password = 'Passw0rdA';

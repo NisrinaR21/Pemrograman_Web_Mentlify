@@ -5,14 +5,11 @@ namespace App\Services;
 use App\Models\Booking;
 use App\Models\MenteeAvailability;
 use App\Models\MentorProfile;
+use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
-/**
- * Mengembangkan jadwal mingguan menjadi slot 60 menit (mulai tepat jam penuh) pada horizon 14 hari,
- * minimal 3 jam dari sekarang. Hasil berupa Carbon UTC.
- */
 class SlotService
 {
     public const TIMEZONES = [
@@ -21,7 +18,6 @@ class SlotService
         'WIT' => 'Asia/Jayapura',
     ];
 
-    /** Zona waktu IANA milik mentor (satu mentor memakai satu zona), default WIB. */
     public function mentorTimezone(MentorProfile $m): string
     {
         $code = $m->availabilities->first()?->timezone
@@ -31,20 +27,31 @@ class SlotService
         return self::TIMEZONES[$code] ?? 'Asia/Jakarta';
     }
 
-    /**
-     * Slot mentor yang masih bisa dipesan: bukan tanggal yang diblokir dan belum dibooking.
-     *
-     * @return Collection<int, CarbonInterface>
-     */
     public function mentorSlots(MentorProfile $m): Collection
     {
         $slots = $this->expand($m->availabilities);
+        $tz = $this->mentorTimezone($m);
 
-        $blockedDates = DB::table('date_blocks')
+        $blockIntervals = DB::table('date_blocks')
             ->where('mentor_id', $m->user_id)
             ->where('date', '>=', now()->subDays(2)->toDateString())
-            ->pluck('date')
-            ->map(fn ($d) => substr((string) $d, 0, 10))
+            ->get(['date', 'start_time', 'end_time'])
+            ->map(function ($b) use ($tz) {
+                $d = substr((string) $b->date, 0, 10);
+                if (! empty($b->start_time) && ! empty($b->end_time)) {
+                    $st = substr((string) $b->start_time, 0, 5);
+                    $et = substr((string) $b->end_time, 0, 5);
+                    $from = Carbon::parse($d.' '.$st, $tz)->utc()->timestamp;
+                    $to = $et === '24:00'
+                        ? Carbon::parse($d, $tz)->addDay()->startOfDay()->utc()->timestamp
+                        : Carbon::parse($d.' '.$et, $tz)->utc()->timestamp;
+                } else {
+                    $from = Carbon::parse($d, $tz)->startOfDay()->utc()->timestamp;
+                    $to = Carbon::parse($d, $tz)->addDay()->startOfDay()->utc()->timestamp;
+                }
+
+                return [$from, $to];
+            })
             ->all();
 
         $booked = Booking::where('mentor_id', $m->user_id)
@@ -55,17 +62,24 @@ class SlotService
             ->all();
 
         return $slots
-            ->reject(fn ($x) => in_array($x['local_date'], $blockedDates, true) || in_array($x['start']->timestamp, $booked, true))
+            ->reject(function ($x) use ($blockIntervals, $booked) {
+                $ts = $x['start']->timestamp;
+                if (in_array($ts, $booked, true)) {
+                    return true;
+                }
+                foreach ($blockIntervals as [$from, $to]) {
+                    if ($ts >= $from && $ts < $to) {
+                        return true;
+                    }
+                }
+
+                return false;
+            })
             ->map(fn ($x) => $x['start'])
             ->sortBy(fn ($s) => $s->timestamp)
             ->values();
     }
 
-    /**
-     * Slot dari jadwal luang mentee (preferensi, dipakai untuk skor jadwal).
-     *
-     * @return Collection<int, CarbonInterface>
-     */
     public function menteeSlots(int $userId): Collection
     {
         $rows = MenteeAvailability::where('mentee_id', $userId)->get();
@@ -76,7 +90,6 @@ class SlotService
             ->values();
     }
 
-    /** Irisan slot mentor dan mentee berdasarkan waktu mulai. */
     public function intersect(Collection $mentorSlots, Collection $menteeSlots): Collection
     {
         $set = $menteeSlots->map(fn ($s) => $s->timestamp)->flip();
@@ -84,10 +97,6 @@ class SlotService
         return $mentorSlots->filter(fn ($s) => $set->has($s->timestamp))->values();
     }
 
-    /**
-     * @param  iterable  $availabilities  baris dengan day_of_week, start_time, end_time, timezone
-     * @return Collection<int, array{start: CarbonInterface, local_date: string}>
-     */
     private function expand(iterable $availabilities): Collection
     {
         $cfg = config('mentlify.recommendation');

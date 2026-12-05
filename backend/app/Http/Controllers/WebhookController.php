@@ -11,11 +11,7 @@ use Illuminate\Support\Facades\Validator;
 
 class WebhookController extends Controller
 {
-    /**
-     * Webhook pembayaran top-up.
-     * Header X-Signature = HMAC-SHA256(isi request mentah, MENTLIFY_WEBHOOK_SECRET), dalam hex.
-     * Tanda tangan salah = 401. Kejadian yang sama dikirim ulang = 200 tanpa menambah saldo lagi.
-     */
+
     public function topup(Request $request, WalletService $wallet, AuditLogger $audit): JsonResponse
     {
         $secret = config('mentlify.webhook_secret') ?: (app()->isLocal() || app()->runningUnitTests() ? 'dev-webhook-secret' : null);
@@ -48,7 +44,6 @@ class WebhookController extends Controller
             return response()->json(['message' => 'Invoice tidak ditemukan.'], 404);
         }
 
-        // Kejadian yang sama sudah pernah diproses (kirim ulang dari penyedia pembayaran).
         if (Topup::where('gateway_ref', $d['event_id'])->exists() || $topup->status === 'success') {
             return response()->json(['message' => 'Sudah diproses.', 'status' => 'already_processed']);
         }

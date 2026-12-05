@@ -15,7 +15,6 @@ class AccountController extends Controller
     {
     }
 
-    /** Hapus akun sendiri (anonimisasi). Wajib kata sandi. */
     public function destroy(Request $request): JsonResponse
     {
         $data = $request->validate([

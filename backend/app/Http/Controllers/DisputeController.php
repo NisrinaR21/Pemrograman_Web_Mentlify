@@ -8,8 +8,8 @@ use App\Services\DisputeService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
-/** Sengketa dari sisi mentee dan mentor (langkah 14). */
 class DisputeController extends Controller
 {
     public function __construct(private DisputeService $disputes)
@@ -38,7 +38,6 @@ class DisputeController extends Controller
         $d = DB::table('disputes')->find($id);
         $b = $d ? Booking::with(['mentor:id,name', 'mentee:id,name', 'topic'])->find($d->booking_id) : null;
 
-        // Hanya pihak yang terlibat yang boleh melihat; yang lain mendapat 404.
         if (! $d || ! $b || ! in_array($uid, [(int) $b->mentee_id, (int) $b->mentor_id], true)) {
             return response()->json(['message' => 'Sengketa tidak ditemukan.'], 404);
         }
@@ -60,16 +59,31 @@ class DisputeController extends Controller
         ]);
     }
 
-    /** Menambahkan klarifikasi. Tidak menghentikan hitungan SLA. */
     public function note(Request $request, int $id): JsonResponse
     {
         $data = $request->validate([
             'body' => ['required', 'string', 'min:5', 'max:2000'],
+            'attachment' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:5120'],
+        ], [
+            'attachment.mimes' => 'Bukti harus berformat PDF, JPG, atau PNG.',
+            'attachment.max' => 'Ukuran bukti maksimal 5 MB.',
         ]);
 
+        $path = null;
+        $name = null;
+        if ($request->hasFile('attachment')) {
+            $file = $request->file('attachment');
+            $path = $file->store('disputes/'.$id);
+            $name = $file->getClientOriginalName();
+        }
+
         try {
-            $this->disputes->addNote($request->user(), $id, $data['body']);
+            $this->disputes->addNote($request->user(), $id, $data['body'], $path, $name);
         } catch (BookingException $e) {
+            if ($path) {
+                Storage::delete($path);
+            }
+
             return response()->json(['message' => $e->getMessage(), 'code' => $e->errorCode], $e->status);
         }
 
@@ -77,6 +91,24 @@ class DisputeController extends Controller
             'message' => 'Klarifikasi terkirim. Hitungan SLA tidak berhenti.',
             'notes' => $this->notes($id),
         ], 201);
+    }
+
+    public function attachment(Request $request, int $id, int $noteId)
+    {
+        $uid = $request->user()->id;
+        $d = DB::table('disputes')->find($id);
+        $b = $d ? Booking::find($d->booking_id) : null;
+
+        if (! $d || ! $b || ! in_array($uid, [(int) $b->mentee_id, (int) $b->mentor_id], true)) {
+            return response()->json(['message' => 'Sengketa tidak ditemukan.'], 404);
+        }
+
+        $note = DB::table('dispute_notes')->where('dispute_id', $id)->find($noteId);
+        if (! $note || ! $note->attachment_path || ! Storage::exists($note->attachment_path)) {
+            return response()->json(['message' => 'Lampiran tidak ditemukan.'], 404);
+        }
+
+        return Storage::response($note->attachment_path, $note->attachment_name ?: 'bukti-sengketa');
     }
 
     private function notes(int $id): array
@@ -87,6 +119,8 @@ class DisputeController extends Controller
                 'author_role' => $n->author_role,
                 'kind' => $n->kind,
                 'body' => $n->body,
+                'has_attachment' => (bool) $n->attachment_path,
+                'attachment_name' => $n->attachment_name,
                 'created_at' => $this->disputes->iso($n->created_at),
             ])->all();
     }

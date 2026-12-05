@@ -20,9 +20,6 @@ import {
     BookOpen,
 } from 'lucide-react';
 
-/* ------------------------------------------------------------------ */
-/* POSISI CHIP IKON (dipakai bersama oleh semua slide)                 */
-/* ------------------------------------------------------------------ */
 const CHIP_POSITIONS = [
     'left-[10%] top-[12%] -rotate-6',
     'right-[10%] top-[16%] rotate-6',
@@ -30,11 +27,6 @@ const CHIP_POSITIONS = [
     'right-[12%] bottom-[12%] -rotate-3',
 ];
 
-/* ------------------------------------------------------------------ */
-/* DATA DUMMY SLIDE                                                    */
-/* `image` opsional: isi dengan path/URL gambar (mis. '/images/a.jpg') */
-/* jika kosong (null) atau gagal dimuat, dipakai ilustrasi ikon.       */
-/* ------------------------------------------------------------------ */
 const SLIDES_DATA = {
     mentee: [
         {
@@ -156,21 +148,16 @@ const SLIDES_DATA = {
     ],
 };
 
-/* ------------------------------------------------------------------ */
-/* ILUSTRASI KANAN: latar toska + ikon besar lucide-react              */
-/* ------------------------------------------------------------------ */
 function IllustrationArt({ art }) {
     const MainIcon = art.main;
 
     return (
         <div className="relative h-full w-full overflow-hidden bg-accent">
-            {/* lingkaran dekoratif latar */}
             <div className="absolute -right-10 -top-10 h-40 w-40 rounded-full bg-white/20" />
             <div className="absolute -bottom-12 -left-10 h-44 w-44 rounded-full bg-secondary/20" />
             <div className="absolute right-[22%] top-[8%] h-10 w-10 rounded-full bg-accentYellow md:h-12 md:w-12" />
             <div className="absolute bottom-[8%] left-[38%] h-8 w-8 rounded-full bg-[#FF7B6B]/80" />
 
-            {/* chip ikon melayang di sekeliling */}
             {art.chips.map((chip, i) => {
                 const ChipIcon = chip.icon;
                 return (
@@ -183,7 +170,6 @@ function IllustrationArt({ art }) {
                 );
             })}
 
-            {/* ikon utama besar di tengah */}
             <div className="absolute left-1/2 top-1/2 flex h-28 w-28 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-3xl bg-primary shadow-md md:h-40 md:w-40">
                 <MainIcon className="h-14 w-14 text-accentYellow md:h-20 md:w-20" />
             </div>
@@ -210,9 +196,6 @@ function Illustration({ image, art, alt }) {
     return <IllustrationArt art={art} />;
 }
 
-/* ------------------------------------------------------------------ */
-/* KOMPONEN UTAMA                                                      */
-/* ------------------------------------------------------------------ */
 function BannerAtas({ userRole = 'mentee' }) {
     const navigate = useNavigate();
     const role = userRole === 'mentor' ? 'mentor' : 'mentee';
@@ -232,19 +215,16 @@ function BannerAtas({ userRole = 'mentee' }) {
         setCurrent((prev) => (prev - 1 + total) % total);
     }, [total]);
 
-    // reset slide saat role berganti
     useEffect(() => {
         setCurrent(0);
     }, [role]);
 
-    // autoplay banner otomatis, jeda sejenak saat kursor diarahkan ke banner (hover)
     useEffect(() => {
         if (isHovered) return undefined;
         const timer = setInterval(goNext, 3500);
         return () => clearInterval(timer);
     }, [isHovered, goNext]);
 
-    // toast kecil saat CTA diklik
     useEffect(() => {
         if (!toast) return undefined;
         const t = setTimeout(() => setToast(''), 2200);
@@ -265,7 +245,6 @@ function BannerAtas({ userRole = 'mentee' }) {
 
     return (
         <div className="w-full">
-            {/* ---------------- BANNER CAROUSEL ---------------- */}
             <div
                 onMouseEnter={() => setIsHovered(true)}
                 onMouseLeave={() => setIsHovered(false)}
@@ -282,7 +261,6 @@ function BannerAtas({ userRole = 'mentee' }) {
                                 key={`${role}-${s.id}`}
                                 className="grid min-w-full grid-cols-2"
                             >
-                                {/* Panel kiri (teks) - 50% */}
                                 <div className="flex min-h-[260px] flex-col justify-center bg-primary py-8 pl-14 pr-5 text-white sm:pl-16 md:min-h-[290px] md:pl-24 md:pr-10">
                                     <h2 className="text-xl font-extrabold leading-tight sm:text-2xl md:text-4xl">
                                         {s.title}
@@ -312,7 +290,6 @@ function BannerAtas({ userRole = 'mentee' }) {
                                     </div>
                                 </div>
 
-                                {/* Panel kanan (ilustrasi) - 50%, selalu tampil */}
                                 <div className="min-h-[260px] md:min-h-[290px]">
                                     <Illustration image={s.image} art={s.art} alt={s.title} />
                                 </div>
@@ -321,7 +298,6 @@ function BannerAtas({ userRole = 'mentee' }) {
                     })}
                 </div>
 
-                {/* Tombol panah kiri */}
                 <button
                     type="button"
                     onClick={goPrev}
@@ -331,7 +307,6 @@ function BannerAtas({ userRole = 'mentee' }) {
                     <ChevronLeft size={16} />
                 </button>
 
-                {/* Tombol panah kanan */}
                 <button
                     type="button"
                     onClick={goNext}
@@ -341,7 +316,6 @@ function BannerAtas({ userRole = 'mentee' }) {
                     <ChevronRight size={16} />
                 </button>
 
-                {/* Indikator titik: melayang di batas biru & ilustrasi, wadah sangat tipis */}
                 <div className="absolute bottom-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-white/10 px-2 py-1">
                     {slides.map((s, i) => (
                         <button
@@ -357,7 +331,6 @@ function BannerAtas({ userRole = 'mentee' }) {
                     ))}
                 </div>
 
-                {/* Toast simulasi CTA */}
                 {toast && (
                     <div className="absolute right-12 top-4 z-20 flex items-center gap-2 rounded-full bg-white px-4 py-2 text-xs font-semibold text-primary shadow-md transition-all duration-200">
                         <Target size={14} className="text-secondary" />

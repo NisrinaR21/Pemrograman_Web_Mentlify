@@ -7,10 +7,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Booking extends Model
 {
-    /** Status yang masih memegang slot dan escrow. */
+
     public const ACTIVE = ['menunggu', 'dikonfirmasi', 'berlangsung', 'sengketa'];
 
-    // Hanya diisi oleh logika server (BookingService), bukan dari request.
     protected $guarded = [];
 
     protected function casts(): array

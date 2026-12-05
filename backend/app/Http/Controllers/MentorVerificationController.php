@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\VerificationSubmission;
+use App\Support\EncryptedDocument;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -15,12 +16,25 @@ class MentorVerificationController extends Controller
     {
         $profile = $request->user()->mentorProfile;
 
+        if (! $profile) {
+            return response()->json([
+                'verification_status' => 'belum',
+                'submission_count' => 0,
+                'remaining_submissions' => self::MAX_SUBMISSIONS,
+                'latest_submission' => null,
+            ]);
+        }
+
         $latest = VerificationSubmission::where('mentor_id', $profile->user_id)
             ->latest('id')
             ->first();
 
+        $status = ($latest === null && (int) $profile->submission_count === 0 && $profile->verification_status === 'menunggu')
+            ? 'belum'
+            : $profile->verification_status;
+
         return response()->json([
-            'verification_status' => $profile->verification_status,
+            'verification_status' => $status,
             'submission_count' => $profile->submission_count,
             'remaining_submissions' => max(0, self::MAX_SUBMISSIONS - $profile->submission_count),
             'latest_submission' => $latest ? [
@@ -45,7 +59,8 @@ class MentorVerificationController extends Controller
             'document.max' => 'Ukuran berkas maksimal 5 MB.',
         ]);
 
-        $profile = $request->user()->mentorProfile;
+        $profile = $request->user()->mentorProfile()->firstOrCreate([]);
+        $profile->refresh();
 
         if ($profile->verification_status === 'disetujui') {
             return response()->json(['message' => 'Akun mentor kamu sudah terverifikasi.'], 409);
@@ -61,12 +76,11 @@ class MentorVerificationController extends Controller
 
         if ($profile->submission_count >= self::MAX_SUBMISSIONS) {
             return response()->json([
-                'message' => 'Batas pengajuan habis. Hanya super admin yang dapat membukanya kembali.',
+                'message' => 'Batas pengajuan habis. Hanya System Administrator yang dapat membukanya kembali.',
             ], 403);
         }
 
-        // Disimpan di disk privat (storage/app/private), tidak bisa diakses lewat URL publik.
-        $path = $request->file('document')->store('verification/'.$profile->user_id);
+        $path = EncryptedDocument::storeUploaded($request->file('document'), 'verification/'.$profile->user_id);
 
         $submission = DB::transaction(function () use ($profile, $data, $path) {
             $submission = VerificationSubmission::create([
@@ -75,7 +89,6 @@ class MentorVerificationController extends Controller
                 'document_path' => $path,
             ]);
 
-            // Kolom ini sengaja tidak fillable, jadi diisi langsung oleh server.
             $profile->mentor_type = $data['mentor_type'];
             $profile->verification_status = 'menunggu';
             $profile->submission_count = $profile->submission_count + 1;

@@ -7,7 +7,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
-/** Riwayat pelanggaran milik mentor sendiri (batal kurang dari 6 jam, terbukti tidak hadir). */
 class MentorViolationController extends Controller
 {
     public function index(Request $request, DisputeService $disputes): JsonResponse

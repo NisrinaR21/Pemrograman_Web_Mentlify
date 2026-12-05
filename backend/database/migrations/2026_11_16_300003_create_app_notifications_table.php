@@ -8,14 +8,14 @@ return new class extends Migration
 {
     public function up(): void
     {
-        // Notifikasi di dalam aplikasi (bukan tabel `notifications` bawaan Laravel).
+
         Schema::create('app_notifications', function (Blueprint $table) {
             $table->id();
             $table->unsignedBigInteger('user_id');
             $table->string('type');
             $table->string('title');
             $table->text('body');
-            $table->text('data')->nullable(); // JSON
+            $table->text('data')->nullable();
             $table->timestamp('read_at')->nullable();
             $table->timestamp('created_at')->useCurrent();
             $table->index(['user_id', 'read_at']);

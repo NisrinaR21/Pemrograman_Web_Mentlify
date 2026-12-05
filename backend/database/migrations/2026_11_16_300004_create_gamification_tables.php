@@ -14,10 +14,10 @@ return new class extends Migration
             $table->string('faculty', 20);
             $table->string('topic');
             $table->text('question');
-            $table->text('options'); // JSON, 4 pilihan
-            $table->unsignedTinyInteger('correct_index'); // 0-3
+            $table->text('options');
+            $table->unsignedTinyInteger('correct_index');
             $table->text('explanation')->nullable();
-            $table->unsignedTinyInteger('xp')->default(10); // 5-20
+            $table->unsignedTinyInteger('xp')->default(10);
             $table->timestamps();
             $table->index('faculty');
         });
@@ -35,12 +35,11 @@ return new class extends Migration
             $table->index(['user_id', 'answered_on']);
         });
 
-        // Jejak XP dari misi dan peti poin. Kunci unik membuat klaim tidak bisa dobel.
         Schema::create('xp_events', function (Blueprint $table) {
             $table->id();
             $table->unsignedBigInteger('user_id');
-            $table->string('source'); // misi / peti
-            $table->string('ref');    // kode misi, atau tanggal untuk peti
+            $table->string('source');
+            $table->string('ref');
             $table->unsignedSmallInteger('xp');
             $table->timestamp('created_at')->useCurrent();
             $table->unique(['user_id', 'source', 'ref']);

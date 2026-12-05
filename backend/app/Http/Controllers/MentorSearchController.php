@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\MentorProfile;
+use App\Services\BadgeService;
 use App\Services\SlotService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -11,7 +12,7 @@ use Illuminate\Support\Collection;
 
 class MentorSearchController extends Controller
 {
-    public function __construct(private SlotService $slots)
+    public function __construct(private SlotService $slots, private BadgeService $badges)
     {
     }
 
@@ -19,11 +20,11 @@ class MentorSearchController extends Controller
     {
         $data = $request->validate([
             'q' => ['nullable', 'string', 'max:100'],
-            'topic' => ['nullable', 'string', 'max:100'], // nama topik atau kategori
-            'day' => ['nullable', 'integer', 'between:1,7'], // 1 = Senin ... 7 = Minggu
+            'topic' => ['nullable', 'string', 'max:100'],
+            'day' => ['nullable', 'integer', 'between:1,7'],
             'max_rate' => ['nullable', 'integer', 'min:5', 'max:100'],
             'sort' => ['nullable', 'in:kecocokan,rating,tarif'],
-            'all' => ['nullable', 'boolean'], // true = jangan saring berdasarkan topik mentee
+            'all' => ['nullable', 'boolean'],
             'page' => ['nullable', 'integer', 'min:1'],
             'per_page' => ['nullable', 'integer', 'between:1,50'],
         ]);
@@ -55,24 +56,28 @@ class MentorSearchController extends Controller
             $query->where('rate_per_session', '<=', (int) $data['max_rate']);
         }
 
-        // Topik yang diminati pengguna (mentee, atau mentor yang juga punya profil mentee).
         $menteeTopicIds = $this->menteeTopicIds($request);
         $menteeSlots = $this->slots->menteeSlots($user->id);
         $filterByTopic = ! empty($menteeTopicIds) && ! $request->boolean('all');
 
         $items = $query->get()
-            // Tidak boleh memesan diri sendiri.
+
             ->reject(fn ($m) => (int) $m->user_id === (int) $user->id)
             ->map(fn ($m) => ['mentor' => $m, 'slots' => $this->upcomingSlots($m)])
-            // Buang mentor tanpa slot di horizon 14 hari (min. 3 jam dari sekarang).
+
             ->filter(fn ($x) => $x['slots']->isNotEmpty())
-            // Buang mentor yang topiknya tidak cocok dengan topik mentee.
+
             ->filter(fn ($x) => ! $filterByTopic || $x['mentor']->topics->whereIn('id', $menteeTopicIds)->isNotEmpty())
-            ->map(fn ($x) => $this->payload(
-                $x['mentor'],
-                $x['slots'],
-                $this->score($x['mentor'], $menteeTopicIds, $this->scheduleCount($x['slots'], $menteeSlots))
-            ));
+            ->values();
+
+        $badgeMap = $this->badges->forMentors($items->map(fn ($x) => (int) $x['mentor']->user_id)->all());
+
+        $items = $items->map(fn ($x) => $this->payload(
+            $x['mentor'],
+            $x['slots'],
+            $this->score($x['mentor'], $menteeTopicIds, $this->scheduleCount($x['slots'], $menteeSlots)),
+            $badgeMap[(int) $x['mentor']->user_id] ?? []
+        ));
 
         $sort = $data['sort'] ?? 'kecocokan';
 
@@ -119,10 +124,11 @@ class MentorSearchController extends Controller
             $this->scheduleCount($slots, $this->slots->menteeSlots($request->user()->id))
         );
 
-        return response()->json(['mentor' => $this->payload($mentor, $slots, $score)]);
+        return response()->json([
+            'mentor' => $this->payload($mentor, $slots, $score, $this->badges->forMentor((int) $mentor->user_id)),
+        ]);
     }
 
-    /** Hanya mentor yang disetujui admin dan akunnya aktif. */
     private function approvedMentors()
     {
         return MentorProfile::query()
@@ -135,16 +141,11 @@ class MentorSearchController extends Controller
         return $request->user()->menteeProfile?->topics()->pluck('topics.id')->all() ?? [];
     }
 
-    /** Slot mentor yang masih bisa dipesan (tanpa tanggal blokir dan tanpa slot yang sudah dibooking). */
     private function upcomingSlots(MentorProfile $m): Collection
     {
         return $this->slots->mentorSlots($m);
     }
 
-    /**
-     * Jumlah slot untuk skor jadwal: irisan slot mentor dan jadwal luang mentee (14 hari, min. 3 jam dari sekarang).
-     * Kalau mentee belum mengisi jadwal luang, dipakai jumlah slot mentor (netral).
-     */
     private function scheduleCount(Collection $mentorSlots, Collection $menteeSlots): int
     {
         if ($menteeSlots->isEmpty()) {
@@ -154,15 +155,10 @@ class MentorSearchController extends Controller
         return $this->slots->intersect($mentorSlots, $menteeSlots)->count();
     }
 
-    /**
-     * Skor kecocokan 0-100 (proposal bagian 2.1.2):
-     * 0,40 S_topik + 0,30 S_jadwal + 0,20 S_rating + 0,10 S_tarif (bobot di config/mentlify.php).
-     */
     private function score(MentorProfile $m, array $menteeTopicIds, int $slotCount): int
     {
         $w = config('mentlify.match_weights');
 
-        // Topik: berapa banyak topik mentee yang diajar mentor ini. Netral 0,5 kalau mentee belum memilih.
         if (empty($menteeTopicIds)) {
             $topik = 0.5;
         } else {
@@ -170,15 +166,11 @@ class MentorSearchController extends Controller
             $topik = $shared / count($menteeTopicIds);
         }
 
-        // Jadwal: makin banyak irisan slot mentor dan mentee, makin tinggi (maksimal di full_schedule_slots).
         $full = max(1, (int) config('mentlify.recommendation.full_schedule_slots'));
         $jadwal = min($slotCount, $full) / $full;
 
-        // Rating: dicampur nilai awal 4,0 (bobot 3 ulasan) supaya mentor baru tidak
-        // menang atau kalah hanya karena satu ulasan.
         $rating = (($m->rating_avg * $m->rating_count) + (4.0 * 3)) / ($m->rating_count + 3) / 5;
 
-        // Tarif: makin murah makin tinggi dalam rentang 5-100 koin.
         $tarif = 1 - (min(max($m->rate_per_session, 5), 100) - 5) / 95;
 
         $score = $topik * $w['topik']
@@ -189,7 +181,7 @@ class MentorSearchController extends Controller
         return (int) round($score * 100);
     }
 
-    private function payload(MentorProfile $m, Collection $upcoming, int $match): array
+    private function payload(MentorProfile $m, Collection $upcoming, int $match, array $badges = []): array
     {
         $weekly = $m->availabilities
             ->sortBy([['day_of_week', 'asc'], ['start_time', 'asc']])
@@ -217,11 +209,12 @@ class MentorSearchController extends Controller
             'is_new' => $isNew,
             'label' => $isNew ? 'Mentor Baru' : null,
             'completed_sessions' => $m->completed_sessions,
+            'badges' => $badges,
             'match' => $match,
             'topics' => $m->topics->map(fn ($t) => ['id' => $t->id, 'name' => $t->name, 'category' => $t->category])->values(),
             'days' => $weekly->pluck('day_of_week')->unique()->values(),
             'slots' => $weekly,
-            // Slot konkret (UTC) yang bisa dipesan, dipakai langkah booking.
+
             'available_slots_count' => $upcoming->count(),
             'next_slots' => $upcoming->take(5)->map(fn ($s) => $s->format('Y-m-d\TH:i:s\Z'))->values(),
         ];

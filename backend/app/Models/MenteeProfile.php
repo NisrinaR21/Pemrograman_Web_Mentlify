@@ -12,7 +12,6 @@ class MenteeProfile extends Model
 
     public $incrementing = false;
 
-    // Saldo koin, level, dan xp hanya diubah oleh logika server.
     protected $fillable = [
         'bio',
     ];

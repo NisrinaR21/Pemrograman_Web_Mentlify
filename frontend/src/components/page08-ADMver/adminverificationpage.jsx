@@ -34,10 +34,6 @@ const ALASAN_CEPAT = [
   "Dokumen sudah kedaluwarsa",
 ];
 
-/* ------------------------------------------------------------------ */
-/* KOMPONEN KECIL                                                      */
-/* ------------------------------------------------------------------ */
-
 function Avatar({ kandidat, ukuran = "h-10 w-10" }) {
   return (
     <span
@@ -148,7 +144,6 @@ function PortofolioAkademik({ kandidat }) {
 const waktuAntrean = (ms) =>
   new Date(ms).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).replace(",", " ·");
 
-// Ubah data database menjadi bentuk yang dipakai tampilan antrean.
 function keKandidat(v) {
   let result = null;
   if (v.status === "disetujui") result = { tipe: "sukses", teks: "Mentor disetujui. Role dan Wallet berhasil dibuat." };
@@ -189,7 +184,6 @@ function CvKartu({ kandidat }) {
   );
 }
 
-// Menampilkan berkas asli yang diunggah calon mentor (dari server Laravel atau IndexedDB).
 function BerkasViewer({ doc }) {
   const [state, setState] = useState({ url: null, isImage: false, gagal: false });
   useEffect(() => {
@@ -248,10 +242,6 @@ function IsiDokumen({ kandidat, docTab, zoom }) {
   return <BerkasViewer doc={doc} />;
 }
 
-/* ------------------------------------------------------------------ */
-/* KOMPONEN UTAMA                                                      */
-/* ------------------------------------------------------------------ */
-
 function mapServerVerification(r) {
   let result = null;
   if (r.status === "disetujui") result = { tipe: "sukses", teks: "Mentor disetujui. Role dan Wallet berhasil dibuat." };
@@ -292,7 +282,7 @@ export default function AdminVerificationPage() {
   const database = useDb();
   const hasToken = !!tokenStore.get() && session?.role === "admin";
   const namaAdmin = session?.name || "Admin";
-  const labelPeran = ADMIN_LABEL[session?.adminRole] || "Admin Verifikator";
+  const labelPeran = ADMIN_LABEL[session?.adminRole] || "Mentor Verifier";
   const superAdmin = adminCan(session, "verifikasi") && session?.adminRole === "super_admin";
 
   const [serverRows, setServerRows] = useState([]);
@@ -305,7 +295,6 @@ export default function AdminVerificationPage() {
       const list = Array.isArray(res?.data) ? res.data : [];
       setServerRows(list.map(mapServerVerification));
     } catch {
-      /* abaikan error sementara */
     }
   }, [hasToken]);
 
@@ -316,7 +305,6 @@ export default function AdminVerificationPage() {
     return () => clearInterval(timer);
   }, [hasToken, muatAntreanServer]);
 
-  // Antrean dibaca dari API server jika login backend, atau fallback localStorage untuk mode demo.
   const kandidatList = useMemo(() => {
     const base = hasToken ? serverRows : database.verifications.map(keKandidat);
     return [...base].sort((a, b) =>
@@ -335,9 +323,8 @@ export default function AdminVerificationPage() {
   const [catatan, setCatatan] = useState("");
   const [errorCatatan, setErrorCatatan] = useState("");
 
-  // Modal overlay
   const [modalOpen, setModalOpen] = useState(false);
-  const [modalMode, setModalMode] = useState("review"); // 'review' | 'tolak'
+  const [modalMode, setModalMode] = useState("review");
   const [modalCatatan, setModalCatatan] = useState("");
   const [modalError, setModalError] = useState("");
 
@@ -351,10 +338,8 @@ export default function AdminVerificationPage() {
 
   const sudahDiputuskan = selected ? selected.status !== "menunggu" : false;
 
-  // Dokumen pertama dipilih otomatis saat berganti kandidat
   const docAktif = selected?.documents.some((d) => d.id === docTab) || docTab === "portofolio" ? docTab : selected?.documents[0]?.id || "portofolio";
 
-  // Tutup modal dengan tombol Escape
   useEffect(() => {
     if (!modalOpen) return undefined;
     const onKey = (e) => {
@@ -363,8 +348,6 @@ export default function AdminVerificationPage() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [modalOpen]);
-
-  /* ----------------------------- aksi ----------------------------- */
 
   const pilihKandidat = (k) => {
     setSelectedId(k.id);
@@ -423,7 +406,7 @@ export default function AdminVerificationPage() {
       return;
     }
     try {
-      await reopenVerification(selected.mentor_id, "Dibuka kembali oleh super admin.");
+      await reopenVerification(selected.mentor_id, "Dibuka kembali oleh System Administrator.");
       await muatAntreanServer();
     } catch (err) {
       setErrorCatatan(err?.message || "Gagal membuka kembali verifikasi.");
@@ -459,23 +442,52 @@ export default function AdminVerificationPage() {
     }
   };
 
-  /* ----------------------------- render ----------------------------- */
-
   const adaCatatan = catatan.trim().length > 0;
 
   return (
     <div className="min-h-screen bg-lightBg font-sans text-primary">
-      {/* Header Admin Verifikasi */}
       <header className="flex items-center justify-between border-b border-accent/70 bg-white px-6 py-4 shadow-sm sm:px-8">
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-secondary text-white font-bold text-lg shadow-sm">
             M
           </div>
           <div>
-            <h1 className="text-base font-extrabold text-primary">Portal Admin Verifikasi</h1>
+            <h1 className="text-base font-extrabold text-primary">Portal Mentor Verifier</h1>
             <p className="text-[11px] text-slate-500 font-medium">Divisi Onboarding &amp; Kelayakan Mentor</p>
           </div>
         </div>
+        {superAdmin && (
+          <nav aria-label="Navigasi Portal System Administrator" className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => navigate("/admin/super")}
+              className="rounded-full border border-accent bg-white px-3.5 py-1.5 text-xs font-bold text-secondary hover:bg-lightBg"
+            >
+              Konsol System Administrator
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate("/admin/verifikasi-mentor")}
+              className="rounded-full bg-secondary px-3.5 py-1.5 text-xs font-bold text-white shadow-sm"
+            >
+              Verifikasi Mentor
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate("/admin/sengketa")}
+              className="rounded-full border border-accent bg-white px-3.5 py-1.5 text-xs font-bold text-secondary hover:bg-lightBg"
+            >
+              Trust &amp; Safety Admin
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate("/admin/keuangan")}
+              className="rounded-full border border-accent bg-white px-3.5 py-1.5 text-xs font-bold text-secondary hover:bg-lightBg"
+            >
+              Finance Admin
+            </button>
+          </nav>
+        )}
         <div className="flex items-center gap-3">
           <div className="hidden text-right sm:block leading-tight">
             <p className="text-sm font-bold text-primary">{namaAdmin}</p>
@@ -488,7 +500,7 @@ export default function AdminVerificationPage() {
             type="button"
             onClick={async () => {
               await apiLogout();
-              navigate('/admin/login');
+              navigate('/login');
             }}
             className="inline-flex items-center gap-1.5 rounded-full border border-red-200 bg-white px-3.5 py-1.5 text-xs font-bold text-red-500 transition hover:bg-red-50 focus:outline-none"
           >
@@ -498,7 +510,6 @@ export default function AdminVerificationPage() {
       </header>
 
       <main className="mx-auto max-w-[1400px] px-4 py-8 sm:px-7">
-        {/* Judul halaman */}
         <div className="mb-7 flex flex-wrap items-start justify-between gap-4">
           <div>
             <h2 className=" text-3xl text-primary">Verifikasi Kelayakan Mentor</h2>
@@ -513,7 +524,6 @@ export default function AdminVerificationPage() {
         </div>
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[2fr_3fr]">
-          {/* ----------------------- Panel kiri: antrean ----------------------- */}
           <section className="flex max-h-[1170px] flex-col border border-slate-200 bg-white">
             <div className="border-b border-slate-200 p-5">
               <div className="flex items-start justify-between gap-3">
@@ -617,7 +627,6 @@ export default function AdminVerificationPage() {
             </div>
           </section>
 
-          {/* ----------------------- Panel kanan: detail ----------------------- */}
           <section className="border border-slate-200 bg-white">
             {!selected ? (
               <div className="flex min-h-[500px] flex-col items-center justify-center gap-3 px-6 text-center text-slate-500">
@@ -629,7 +638,6 @@ export default function AdminVerificationPage() {
               </div>
             ) : (
               <>
-                {/* Kandidat terpilih */}
                 <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 p-5">
                   <div className="flex items-center gap-4">
                     <Avatar kandidat={selected} ukuran="h-14 w-14" />
@@ -648,14 +656,13 @@ export default function AdminVerificationPage() {
                   <div className="flex items-center gap-2 bg-lightBg px-3 py-2 text-sm text-slate-600">
                     <Lock size={13} />
                     <span>
-                      Signed URL berumur
+                      Tautan privat berumur
                       <br />
-                      pendek · AuditLog aktif
+                      pendek · Akses tercatat
                     </span>
                   </div>
                 </div>
 
-                {/* Ringkasan data diri dari pendaftar */}
                 <dl className="mx-5 mt-5 grid gap-x-6 gap-y-2 rounded-xl bg-lightBg px-4 py-3 text-sm sm:grid-cols-3">
                   <div>
                     <dt className="text-xs text-slate-500">{nomorIndukLabel(selected)}</dt>
@@ -671,7 +678,6 @@ export default function AdminVerificationPage() {
                   </div>
                 </dl>
 
-                {/* Tab dokumen */}
                 <div className="px-5 pt-5">
                   <div className="flex flex-wrap gap-2">
                     {[...selected.documents.map((d) => ({ id: d.id, label: d.label })), { id: "portofolio", label: "Portofolio Akademik" }].map((t) => (
@@ -690,7 +696,6 @@ export default function AdminVerificationPage() {
                     ))}
                   </div>
 
-                  {/* Viewer */}
                   <div className="mt-4 border border-slate-200">
                     <div className="flex items-center justify-between border-b border-slate-200 px-4 py-2 text-sm">
                       <span className="text-primary">
@@ -736,7 +741,6 @@ export default function AdminVerificationPage() {
                   </div>
                 </div>
 
-                {/* Catatan & keputusan */}
                 <div className="mt-5 border-t border-slate-100 p-5">
                   <label
                     htmlFor="catatan-verifikasi"
@@ -771,7 +775,7 @@ export default function AdminVerificationPage() {
                     <ShieldCheck size={15} className="mt-0.5 shrink-0 text-secondary" />
                     <p>
                       Disetujui: sistem memberikan peran Mentor dan membuat Wallet. Ditolak ke-3 kali:
-                      akun terkunci hingga dibuka super_admin.
+                      akun terkunci hingga dibuka System Administrator.
                       {selected.rejectCount > 0 && selected.status === "menunggu" && (
                         <span className="font-bold text-red-500">
                           {" "}
@@ -808,7 +812,7 @@ export default function AdminVerificationPage() {
                     <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
                       <span>
                         Pengajuan terkunci setelah {BATAS_PENGAJUAN_VERIFIKASI}x ditolak.{" "}
-                        {superAdmin ? "Sebagai super admin, kamu bisa membukanya kembali." : "Hanya super admin yang dapat membukanya kembali."}
+                        {superAdmin ? "Sebagai System Administrator, kamu bisa membukanya kembali." : "Hanya System Administrator yang dapat membukanya kembali."}
                       </span>
                       {superAdmin && (
                         <button
@@ -840,7 +844,6 @@ export default function AdminVerificationPage() {
         </div>
       </main>
 
-      {/* ----------------------- Modal overlay ----------------------- */}
       {modalOpen && selected && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-primary/70 p-4"
@@ -883,7 +886,7 @@ export default function AdminVerificationPage() {
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 p-5">
                   <p className="flex items-center gap-2 text-xs text-slate-500">
-                    <Lock size={12} /> Dokumen privat, aktivitas ini dicatat di AuditLog.
+                    <Lock size={12} /> Dokumen bersifat privat dan setiap akses tercatat.
                   </p>
                   <div className="flex gap-3">
                     <button
@@ -955,7 +958,7 @@ export default function AdminVerificationPage() {
 
                   {selected.rejectCount >= 2 && (
                     <p className="mt-4 bg-red-50 px-4 py-3 text-sm font-semibold text-red-500">
-                      Ini penolakan ke-3. Akun {selected.nama} akan terkunci hingga dibuka super_admin.
+                      Ini penolakan ke-3. Akun {selected.nama} akan terkunci hingga dibuka System Administrator.
                     </p>
                   )}
                 </div>

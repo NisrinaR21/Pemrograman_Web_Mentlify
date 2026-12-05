@@ -298,7 +298,6 @@ export default function BankSoalPage() {
     return (
         <div className="min-h-screen bg-lightBg pb-16 font-sans">
             <div className="mx-auto max-w-5xl px-4 pt-6 sm:px-6 lg:px-8">
-                {/* Tombol Kembali di kiri (selaras semua page) */}
                 <div className="mb-4">
                     <button
                         type="button"
@@ -310,7 +309,6 @@ export default function BankSoalPage() {
                     </button>
                 </div>
 
-                {/* Header */}
                 <div className="rounded-3xl border border-accent/70 bg-white p-6 shadow-sm md:p-8">
                     <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                         <div className="flex items-center gap-3.5">
@@ -353,7 +351,6 @@ export default function BankSoalPage() {
                         </div>
                     )}
 
-                    {/* Filter Fakultas */}
                     <div className="mt-6 flex flex-wrap items-center gap-2 rounded-2xl bg-lightBg p-3">
                         <span className="text-xs font-bold text-primary mr-1">Fakultas:</span>
                         <div className="flex flex-wrap items-center gap-1.5">
@@ -389,7 +386,6 @@ export default function BankSoalPage() {
                     </div>
                 </div>
 
-                {/* Daftar Soal */}
                 <div className="mt-6">
                     {loading ? (
                         <div className="rounded-3xl border border-accent bg-white p-12 text-center text-sm font-semibold text-slate-500 shadow-sm">
@@ -483,7 +479,6 @@ export default function BankSoalPage() {
                 </div>
             </div>
 
-            {/* Modal Builder */}
             {builderOpen && (
                 <QuestionBuilderModal
                     key={editingId === null ? 'baru' : editingId}
@@ -495,7 +490,6 @@ export default function BankSoalPage() {
                 />
             )}
 
-            {/* Toast */}
             {toast && (
                 <div className="fixed bottom-6 left-1/2 z-[60] flex -translate-x-1/2 items-center gap-2 rounded-full border border-accent/70 bg-white px-4 py-2 text-xs font-bold text-primary shadow-lg">
                     <Target size={14} className="text-secondary" />

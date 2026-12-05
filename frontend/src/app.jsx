@@ -4,13 +4,15 @@ import Navbar from './components/layouts/Navbar.jsx';
 import AuthForm from './components/page01-login/AuthForm.jsx';
 import DashboardPage from './pages/DashboardPage.jsx';
 import ProfilePage from './pages/ProfilePage.jsx';
-import AdminLoginPage from './components/page08-ADMver/AdminLoginPage.jsx';
 import AdminVerificationPage from './components/page08-ADMver/adminverificationpage.jsx';
+import AdminDisputePage from './pages/AdminDisputePage.jsx';
 import AdminFinancePage from './pages/AdminFinancePage.jsx';
+import SuperAdminPage from './pages/SuperAdminPage.jsx';
+import HelpAssistantWidget from './components/layouts/HelpAssistantWidget.jsx';
 import CariMentorPage from './components/page03-CariMentor/CariMentorPage.jsx';
 import JadwalSesiPage from './pages/JadwalSesiPage.jsx';
 import RatingPage from './pages/RatingPage.jsx';
-import DompetPage from './pages/DompetPage.jsx'; // 1. Tambahkan import DompetPage
+import DompetPage from './pages/DompetPage.jsx';
 import BankSoalPage from './pages/BankSoalPage.jsx';
 import { roleHome, logout as apiLogout, useSession, clearSession, setSessionRole, refreshSessionProfile, adminCan, adminHome } from './api/session.js';
 import { useDb, mentorTerverifikasi } from './store/db.js';
@@ -22,7 +24,6 @@ function App() {
   const session = useSession();
   const database = useDb();
   const { pathname } = location;
-  // Mentor hanya boleh diakses akun yang sudah lolos verifikasi.
   const bolehMentor = !!session && (
     session.mentorOk ||
     session.verificationStatus === 'disetujui' ||
@@ -32,27 +33,22 @@ function App() {
   const isAuthPage =
     pathname === '/login' ||
     pathname === '/auth' ||
-    pathname === '/onboarding' ||
-    pathname === '/admin/login';
+    pathname === '/onboarding';
 
-  // Peran aktif selalu mengikuti sesi login: 'mentee' | 'mentor' | 'admin'.
   const userRole = session?.role ?? 'mentee';
 
-  // Token ditolak server (kedaluwarsa): sesi dibersihkan dan pengguna kembali ke halaman login.
   useEffect(() => {
     const onUnauthorized = () => {
-      const wasAdmin = window.location.pathname.startsWith('/admin');
       clearSession();
-      navigate(wasAdmin ? '/admin/login' : '/login', { replace: true });
+      navigate('/login', { replace: true });
     };
     window.addEventListener('mentlify:unauthorized', onUnauthorized);
     return () => window.removeEventListener('mentlify:unauthorized', onUnauthorized);
   }, [navigate]);
 
   const handleLogout = async () => {
-    const wasAdmin = session?.role === 'admin' || pathname.startsWith('/admin');
     await apiLogout();
-    navigate(wasAdmin ? '/admin/login' : '/login');
+    navigate('/login');
   };
 
   const handleLoginSuccess = (user) => {
@@ -61,7 +57,6 @@ function App() {
 
   const handleRoleChangeFromProfile = (newRole) => {
     if (newRole === 'mentor' && !bolehMentor) {
-      // Belum terverifikasi: arahkan ke formulir pengajuan (CV, KTM/ijazah, dll.).
       navigate('/mentee/verifikasi-mentor');
       return;
     }
@@ -69,9 +64,6 @@ function App() {
     navigate(`/${newRole}/profil`);
   };
 
-  /* ---------- Penjaga akses ----------
-     Pertama kali membuka web (belum login) => selalu ke halaman login.
-     Admin hanya boleh di /admin/*, Mentee/Mentor tidak boleh masuk area admin. */
   const homeOf = (role) => {
     if (role === 'admin') return adminHome(session?.adminRole);
     if (role === 'mentor' && !bolehMentor) return '/mentor/verifikasi';
@@ -79,13 +71,16 @@ function App() {
   };
   let redirectTo = null;
   if (!session) {
-    if (!isAuthPage) redirectTo = pathname.startsWith('/admin') && pathname !== '/admin' ? '/admin/login' : '/login';
+    if (!isAuthPage) redirectTo = '/login';
   } else if (session.role === 'admin') {
     if (!pathname.startsWith('/admin')) redirectTo = homeOf('admin');
+    else if (/^\/admin\/(super|audit-logs|pengguna|hari-libur|pengaturan)$/.test(pathname) && !adminCan(session, 'super')) redirectTo = homeOf('admin');
     else if (pathname === '/admin/verifikasi-mentor' && !adminCan(session, 'verifikasi')) redirectTo = homeOf('admin');
-    else if (/^\/admin\/(finance|keuangan|keuangan-dispute)$/.test(pathname) && !adminCan(session, 'keuangan')) redirectTo = homeOf('admin');
+    else if (/^\/admin\/(sengketa|disputes|ulasan|peninjauan-akun|tiket-bantuan)$/.test(pathname) && !adminCan(session, 'sengketa')) redirectTo = homeOf('admin');
+    else if (/^\/admin\/(finance|keuangan)$/.test(pathname) && !adminCan(session, 'keuangan')) redirectTo = homeOf('admin');
+    else if (pathname === '/admin/keuangan-dispute') redirectTo = homeOf('admin');
   } else {
-    if (pathname.startsWith('/admin') && pathname !== '/admin/login') redirectTo = homeOf(session.role);
+    if (pathname.startsWith('/admin')) redirectTo = homeOf(session.role);
     else if (pathname === '/login' || pathname === '/auth') redirectTo = homeOf(session.role);
     else if (session.role === 'mentor' && !bolehMentor && pathname !== '/mentor/verifikasi') redirectTo = '/mentor/verifikasi';
     else if (session.role === 'mentor' && bolehMentor && pathname === '/mentor/verifikasi') redirectTo = '/mentor/dasbor';
@@ -105,24 +100,33 @@ function App() {
 
       <div key={location.pathname} className="page-enter">
       <Routes>
-        {/* =========================================
-            1. RUTE AUTENTIKASI (User & Admin)
-           ========================================= */}
         <Route path="/login" element={<AuthForm onSuccessLogin={handleLoginSuccess} />} />
         <Route path="/auth" element={<AuthForm onSuccessLogin={handleLoginSuccess} />} />
         <Route
           path="/onboarding"
           element={<AuthForm onSuccessLogin={handleLoginSuccess} initialMode="onboarding" />}
         />
-        <Route path="/admin/login" element={<AdminLoginPage />} />
-        <Route path="/admin" element={<Navigate to="/admin/login" replace />} />
+        <Route path="/admin/login" element={<Navigate to="/login" replace />} />
+        <Route path="/admin" element={<Navigate to="/login" replace />} />
 
-        {/* =========================================
-            2. RUTE DASBOR (DashboardPage)
-           ========================================= */}
         <Route path="/" element={<Navigate to={homeOf(userRole)} replace />} />
         <Route path="/mentee/dasbor" element={<DashboardPage userRole="mentee" />} />
-        <Route path="/mentee/verifikasi-mentor" element={<VerifikasiMentorPage onSwitchToMentor={() => handleRoleChangeFromProfile('mentor')} />} />
+        <Route
+          path="/mentee/verifikasi-mentor"
+          element={
+            <VerifikasiMentorPage
+              onSwitchToMentor={async () => {
+                const fresh = await refreshSessionProfile();
+                if (fresh?.mentorOk) {
+                  setSessionRole('mentor');
+                  navigate('/mentor/dasbor');
+                } else {
+                  handleRoleChangeFromProfile('mentor');
+                }
+              }}
+            />
+          }
+        />
         <Route
           path="/mentor/verifikasi"
           element={
@@ -136,39 +140,34 @@ function App() {
         />
         <Route path="/mentor/dasbor" element={<DashboardPage userRole="mentor" />} />
 
-        {/* =========================================
-            3. RUTE ADMIN (Verifikasi & Keuangan)
-           ========================================= */}
+        <Route path="/admin/super" element={<SuperAdminPage initialTab="audit" />} />
+        <Route path="/admin/audit-logs" element={<SuperAdminPage initialTab="audit" />} />
+        <Route path="/admin/pengguna" element={<SuperAdminPage initialTab="akun" />} />
+        <Route path="/admin/hari-libur" element={<SuperAdminPage initialTab="libur" />} />
+        <Route path="/admin/pengaturan" element={<SuperAdminPage initialTab="pengaturan" />} />
         <Route path="/admin/verifikasi-mentor" element={<AdminVerificationPage />} />
+        <Route path="/admin/sengketa" element={<AdminDisputePage initialTab="sengketa" />} />
+        <Route path="/admin/disputes" element={<AdminDisputePage initialTab="sengketa" />} />
+        <Route path="/admin/ulasan" element={<AdminDisputePage initialTab="ulasan" />} />
+        <Route path="/admin/peninjauan-akun" element={<AdminDisputePage initialTab="akun" />} />
+        <Route path="/admin/tiket-bantuan" element={<AdminDisputePage initialTab="tiket" />} />
         <Route path="/admin/finance" element={<AdminFinancePage />} />
-        <Route path="/admin/keuangan-dispute" element={<AdminFinancePage />} />
+        <Route path="/admin/keuangan-dispute" element={<Navigate to={homeOf('admin')} replace />} />
         <Route path="/admin/keuangan" element={<AdminFinancePage />} />
 
-        {/* =========================================
-            4. RUTE MENTEE: CARI MENTOR
-           ========================================= */}
         <Route path="/cari-mentor" element={<CariMentorPage />} />
         <Route path="/mentee/cari-mentor" element={<CariMentorPage />} />
 
-        {/* =========================================
-            5. RUTE JADWAL SESI & BANK SOAL MENTOR
-           ========================================= */}
         <Route path="/jadwal-sesi" element={<JadwalSesiPage userRole={userRole} />} />
         <Route path="/mentee/jadwal-sesi" element={<JadwalSesiPage userRole="mentee" />} />
         <Route path="/mentor/jadwal-sesi" element={<JadwalSesiPage userRole="mentor" />} />
         <Route path="/mentor/bank-soal" element={<BankSoalPage />} />
         <Route path="/bank-soal" element={<BankSoalPage />} />
 
-        {/* =========================================
-            6. RUTE RATING
-           ========================================= */}
         <Route path="/rating" element={<RatingPage userRole={userRole} />} />
         <Route path="/mentee/rating" element={<RatingPage userRole="mentee" />} />
         <Route path="/mentor/rating" element={<RatingPage userRole="mentor" />} />
 
-        {/* =========================================
-            7. RUTE PROFIL & PENGATURAN (ProfilePage)
-           ========================================= */}
         <Route
           path="/profil"
           element={
@@ -200,9 +199,6 @@ function App() {
           }
         />
 
-        {/* =========================================
-            8. RUTE DOMPET KOIN & TOP UP (Mentee & Mentor)
-           ========================================= */}
         <Route path="/dompet" element={<DompetPage userRole={userRole} />} />
         <Route path="/mentee/dompet" element={<DompetPage userRole="mentee" />} />
         <Route path="/mentor/dompet" element={<DompetPage userRole="mentor" />} />
@@ -213,12 +209,10 @@ function App() {
         <Route path="/payout" element={<DompetPage userRole="mentor" />} />
         <Route path="/mentor/payout" element={<DompetPage userRole="mentor" />} />
 
-        {/* =========================================
-            9. FALLBACK REDIRECT
-           ========================================= */}
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       </div>
+      <HelpAssistantWidget enabled={Boolean(session && !isAuthPage && session.role !== 'admin')} />
     </div>
   );
 }

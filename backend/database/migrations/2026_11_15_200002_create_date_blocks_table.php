@@ -11,7 +11,7 @@ return new class extends Migration
         Schema::create('date_blocks', function (Blueprint $table) {
             $table->id();
             $table->foreignId('mentor_id')->constrained('mentor_profiles', 'user_id')->cascadeOnDelete();
-            $table->date('date'); // tanggal lokal mentor (sesuai zona waktu jadwalnya)
+            $table->date('date');
             $table->string('reason', 200)->nullable();
             $table->timestamps();
             $table->unique(['mentor_id', 'date']);

@@ -8,7 +8,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 
-/** Jadwal luang mentee. Dipakai untuk menghitung skor jadwal pada rekomendasi mentor. */
 class MenteeAvailabilityController extends Controller
 {
     public function index(Request $request): JsonResponse

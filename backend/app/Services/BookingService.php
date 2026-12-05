@@ -19,10 +19,10 @@ class BookingService
         private WalletService $wallet,
         private DisputeService $disputes,
         private NotificationService $notify,
+        private BadgeService $badges,
     ) {
     }
 
-    /** Langkah 10: membuat booking dan menahan koin di escrow. */
     public function create(User $mentee, int $mentorId, CarbonInterface $start, ?int $topicId, ?string $note): Booking
     {
         if ($mentorId === (int) $mentee->id) {
@@ -49,7 +49,6 @@ class BookingService
         $start = $start->copy()->utc();
         $end = $start->copy()->addMinutes((int) config('mentlify.session.duration_minutes'));
 
-        // Koin promo yang sudah lewat masa aktif dihanguskan dulu supaya saldo yang dipakai akurat.
         $this->wallet->expireLots($mentee->id);
         $this->expirePending();
 
@@ -57,14 +56,12 @@ class BookingService
             return DB::transaction(function () use ($mentee, $mentor, $start, $end, $topicId, $note) {
                 $profile = \App\Models\MenteeProfile::lockForUpdate()->find($mentee->id);
 
-                // Slot harus ada di jadwal mentor: min. 3 jam dari sekarang, dalam 14 hari, bukan tanggal blokir, belum dibooking.
                 $available = $this->slots->mentorSlots($mentor)->contains(fn ($s) => $s->timestamp === $start->timestamp);
 
                 if (! $available) {
                     throw new BookingException('Slot ini tidak tersedia. Pilih slot lain.', 409, 'slot_tidak_tersedia');
                 }
 
-                // Tidak boleh bentrok dengan sesi lain milik pengguna (sebagai mentee maupun mentor).
                 $clash = Booking::whereIn('status', Booking::ACTIVE)
                     ->where(fn ($q) => $q->where('mentee_id', $mentee->id)->orWhere('mentor_id', $mentee->id))
                     ->where('start_at', '<', $end)
@@ -100,12 +97,11 @@ class BookingService
                 return $booking->fresh();
             });
         } catch (UniqueConstraintViolationException) {
-            // Dua orang memesan slot yang sama bersamaan: pengunci slot di database menolak yang kedua.
+
             throw new BookingException('Slot ini baru saja dipesan orang lain.', 409, 'slot_tidak_tersedia');
         }
     }
 
-    /** Langkah 11: mentor menerima booking, mengisi tautan sesi, dan OTP dibuat. */
     public function confirm(User $mentor, int $bookingId, string $meetingUrl): Booking
     {
         $this->expirePending();
@@ -128,7 +124,6 @@ class BookingService
         });
     }
 
-    /** Langkah 11: mentor menolak, escrow dikembalikan 100%. */
     public function reject(User $mentor, int $bookingId, ?string $reason): Booking
     {
         $this->expirePending();
@@ -147,15 +142,10 @@ class BookingService
         });
     }
 
-    /**
-     * Langkah 12: check-in dengan OTP. Dibuka 15 menit sebelum mulai sampai sesi berakhir.
-     * Salah 5 kali: OTP terkunci dan sengketa dibuat otomatis.
-     */
     public function checkin(User $mentor, int $bookingId, string $otp): Booking
     {
         $cfg = config('mentlify.session');
 
-        // Hasil salah-OTP harus tetap tersimpan (hitungan percobaan), jadi tidak boleh ikut rollback.
         $result = DB::transaction(function () use ($mentor, $bookingId, $otp, $cfg) {
             $b = $this->mineAsMentor($mentor, $bookingId);
 
@@ -208,7 +198,6 @@ class BookingService
         return $result['booking'];
     }
 
-    /** Booking menunggu yang sudah melewati jam mulai: kedaluwarsa, escrow kembali 100%. */
     public function expirePending(): int
     {
         $ids = Booking::where('status', 'menunggu')->where('start_at', '<=', now())->pluck('id');
@@ -229,10 +218,6 @@ class BookingService
         return $n;
     }
 
-    /**
-     * Penyelesaian koin: sesi yang sudah check-in dan jendela lapor-nya (15 menit setelah selesai) lewat
-     * dilepas ke mentor dengan komisi 20%. Dipanggil oleh `php artisan bookings:settle` dan secara lazy.
-     */
     public function settleDue(): int
     {
         $this->closeStale();
@@ -251,6 +236,8 @@ class BookingService
                     $b->completed_at = now();
                     $b->save();
 
+                    $this->badges->evaluate((int) $b->mentor_id);
+
                     $this->notify->send((int) $b->mentor_id, 'sesi_selesai', 'Sesi selesai', 'Pendapatan sesi #'.$b->id.' sudah masuk ke saldomu.', ['booking_id' => (int) $b->id]);
                     $this->notify->send((int) $b->mentee_id, 'beri_ulasan', 'Sesi selesai', 'Bagaimana sesimu? Beri ulasan untuk mentor.', ['booking_id' => (int) $b->id]);
                     $n++;
@@ -261,15 +248,6 @@ class BookingService
         return $n;
     }
 
-    /**
-     * Langkah 13: pembatalan oleh mentee atau mentor (otomatis dikenali dari siapa yang memanggil).
-     *
-     * Mentee: 100% kalau masih menunggu atau 24 jam atau lebih sebelum sesi, 50% kalau 6 sampai kurang dari 24 jam,
-     * 0% kalau kurang dari 6 jam. Bagian yang tidak dikembalikan tetap di platform.
-     * Mentor: selalu refund 100%; kurang dari 6 jam sebelum sesi dicatat sebagai pelanggaran.
-     *
-     * @return array{booking: Booking, refund_percent: int, violation: bool}
-     */
     public function cancel(User $user, int $bookingId, ?string $reason): array
     {
         $this->expirePending();
@@ -303,7 +281,6 @@ class BookingService
                 return ['booking' => $b, 'refund_percent' => $percent, 'violation' => false];
             }
 
-            // Mentor
             if ($b->status === 'menunggu') {
                 throw new BookingException('Booking ini belum kamu konfirmasi. Gunakan "Tolak" untuk menolaknya.', 409, 'gunakan_tolak');
             }
@@ -331,7 +308,6 @@ class BookingService
         });
     }
 
-    /** Persentase refund yang akan didapat mentee kalau membatalkan sekarang. */
     public function menteeRefundPercent(Booking $b): int
     {
         if ($b->status === 'menunggu') {
@@ -352,12 +328,6 @@ class BookingService
         return 0;
     }
 
-    /**
-     * Langkah 14: mentee melaporkan mentor tidak hadir. Tombol aktif dari 15 menit setelah sesi mulai
-     * sampai 15 menit setelah sesi selesai. Booking jadi `sengketa`, escrow tetap tertahan.
-     *
-     * @return array{booking: Booking, dispute_id: int}
-     */
     public function reportNoShow(User $mentee, int $bookingId, string $description): array
     {
         $cfg = config('mentlify.session');
@@ -369,7 +339,6 @@ class BookingService
                 throw new BookingException('Booking tidak ditemukan.', 404, 'tidak_ada');
             }
 
-            // `berlangsung` ikut diizinkan: mentor bisa saja check-in lalu tidak benar-benar mengajar.
             if (! in_array($b->status, ['dikonfirmasi', 'berlangsung'], true)) {
                 throw new BookingException('Laporan hanya bisa dibuat untuk sesi yang dikonfirmasi atau sedang berlangsung.', 409, 'status_salah');
             }
@@ -393,14 +362,10 @@ class BookingService
         });
     }
 
-    /**
-     * Sesi `dikonfirmasi` yang sudah lewat 15 menit setelah selesai tanpa check-in dan tanpa laporan:
-     * ditutup sebagai kedaluwarsa dan escrow kembali 100% ke mentee (tanpa pelanggaran).
-     */
     public function closeStale(): int
     {
         $cutoff = now()->subMinutes((int) config('mentlify.session.report_window_minutes'));
-        // Ketat (<): tepat 15 menit setelah selesai, tombol lapor masih aktif.
+
         $ids = Booking::where('status', 'dikonfirmasi')->where('end_at', '<', $cutoff)->pluck('id');
         $n = 0;
 
@@ -419,7 +384,6 @@ class BookingService
         return $n;
     }
 
-    /** Menutup booking: status akhir, slot dilepas. */
     private function end(Booking $b, string $status, ?string $note): void
     {
         $b->status = $status;

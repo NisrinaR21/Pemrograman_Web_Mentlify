@@ -118,7 +118,7 @@ function KartuStatus({ tone, Icon, judul, children }) {
 export default function VerifikasiMentorPage({ onSwitchToMentor }) {
     const session = useSession();
     const database = useDb();
-    const hasToken = !!tokenStore.get() && session?.role === 'mentor';
+    const hasToken = !!tokenStore.get() && !session?.demo && (session?.role === 'mentor' || session?.role === 'mentee');
     const email = session?.email || '';
     const nama = session?.name || database.profiles?.mentee?.nama || 'Calon Mentor';
 
@@ -134,7 +134,6 @@ export default function VerifikasiMentorPage({ onSwitchToMentor }) {
                 await refreshSessionProfile();
             }
         } catch {
-            /* biarkan status terakhir */
         } finally {
             setLoadingServer(false);
         }
@@ -168,7 +167,6 @@ export default function VerifikasiMentorPage({ onSwitchToMentor }) {
         catatanTolak = serverVerif.latest_submission?.review_note || '-';
     }
 
-    // Poll otomatis saat menunggu keputusan admin agar perpindahan ke dasbor terasa real-time.
     useEffect(() => {
         if (!hasToken || status !== 'menunggu') return undefined;
         const t = setInterval(muatStatusServer, 5000);
@@ -299,7 +297,7 @@ export default function VerifikasiMentorPage({ onSwitchToMentor }) {
                 <p className="mt-6 text-xs font-bold uppercase tracking-[0.2em] text-secondary">Verifikasi Mentor</p>
                 <h1 className="mt-2 text-3xl font-extrabold text-primary sm:text-4xl">Ajukan Jadi Mentor</h1>
                 <p className="mt-2 text-sm text-primary/70">
-                    Untuk menjadi Mentor, kamu perlu diverifikasi dulu oleh Admin Verifikator. Unggah dokumen pendukung;
+                    Untuk menjadi Mentor, kamu perlu diverifikasi dulu oleh Mentor Verifier. Unggah dokumen pendukung;
                     berkasmu bersifat privat dan hanya bisa dilihat admin. Kesempatan mengajukan maksimal{' '}
                     {BATAS_PENGAJUAN_VERIFIKASI} kali.
                 </p>
@@ -309,7 +307,7 @@ export default function VerifikasiMentorPage({ onSwitchToMentor }) {
                 )}
 
                 {!loadingServer && status === 'menunggu' && (
-                    <KartuStatus tone="info" Icon={Clock} judul="Menunggu tinjauan Admin Verifikator">
+                    <KartuStatus tone="info" Icon={Clock} judul="Menunggu tinjauan Mentor Verifier">
                         <p>Berkas dikirim {waktuTeks(submittedAtMs)}. Kamu akan langsung bisa masuk ke dasbor mentor setelah disetujui.</p>
                         {hasToken && (
                             <button
@@ -345,7 +343,7 @@ export default function VerifikasiMentorPage({ onSwitchToMentor }) {
                 {!loadingServer && status === 'terkunci' && (
                     <KartuStatus tone="bad" Icon={Lock} judul="Pengajuan terkunci">
                         <p>
-                            Pengajuanmu sudah ditolak {BATAS_PENGAJUAN_VERIFIKASI} kali. Hanya super admin yang dapat membukanya
+                            Pengajuanmu sudah ditolak {BATAS_PENGAJUAN_VERIFIKASI} kali. Hanya System Administrator yang dapat membukanya
                             kembali. Terakhir: {catatanTolak}
                         </p>
                     </KartuStatus>
@@ -454,7 +452,7 @@ export default function VerifikasiMentorPage({ onSwitchToMentor }) {
 
                         <div className="flex items-start gap-2 rounded-xl bg-lightBg p-3 text-xs text-primary/80">
                             <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-secondary" />
-                            Berkas hanya dilihat Admin Verifikator dan setiap akses dicatat. Setelah disetujui, kamu bisa langsung masuk ke dasbor Mentor.
+                            Berkas hanya dilihat Mentor Verifier dan setiap akses dicatat. Setelah disetujui, kamu bisa langsung masuk ke dasbor Mentor.
                         </div>
 
                         <button

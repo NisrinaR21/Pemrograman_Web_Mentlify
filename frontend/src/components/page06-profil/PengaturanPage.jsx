@@ -1,5 +1,5 @@
-// src/components/page06-profil/PengaturanPage.jsx
 import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
     ArrowLeft,
     ArrowRight,
@@ -17,12 +17,16 @@ import {
     X,
     Trash2,
 } from 'lucide-react';
+import { tokenStore } from '../../api/client.js';
+import {
+    changePassword,
+    clearSession,
+    deleteAccount,
+    logout as apiLogout,
+    useSession,
+} from '../../api/session.js';
+import { listBookings } from '../../api/booking.js';
 
-/* =========================================================
-   DATA DUMMY
-   ========================================================= */
-
-// Kata sandi dummy awal (hanya untuk simulasi presentasi)
 const SANDI_AWAL = 'Mentlify123';
 
 const PREFERENSI_AWAL = {
@@ -53,10 +57,6 @@ const DAFTAR_PUSH = [
 ];
 
 const KATA_KONFIRMASI_HAPUS = 'HAPUS';
-
-/* =========================================================
-   KOMPONEN KECIL BANTUAN
-   ========================================================= */
 
 function KepalaSeksi({ ikon: Ikon, eyebrow, judul, deskripsi, bahaya = false }) {
     return (
@@ -158,10 +158,6 @@ function SaklarToggle({ aktif, onUbah, label, disabled = false }) {
     );
 }
 
-/* =========================================================
-   SUB-KOMPONEN 1: HeaderPengaturan
-   ========================================================= */
-
 function HeaderPengaturan({ onKembali }) {
     return (
         <div className="flex flex-col sm:flex-row sm:items-start gap-4">
@@ -184,17 +180,14 @@ function HeaderPengaturan({ onKembali }) {
     );
 }
 
-/* =========================================================
-   SUB-KOMPONEN 2: FormGantiSandi
-   ========================================================= */
-
-function FormGantiSandi() {
+function FormGantiSandi({ hasToken }) {
     const [sandiTersimpan, setSandiTersimpan] = useState(SANDI_AWAL);
     const [lama, setLama] = useState('');
     const [baru, setBaru] = useState('');
     const [konfirmasi, setKonfirmasi] = useState('');
     const [errors, setErrors] = useState({});
-    const [status, setStatus] = useState(null); // null | 'sukses' | 'gagal'
+    const [status, setStatus] = useState(null);
+    const [serverMsg, setServerMsg] = useState('');
     const [memproses, setMemproses] = useState(false);
 
     const syarat = [
@@ -207,7 +200,7 @@ function FormGantiSandi() {
     const validasi = () => {
         const hasil = {};
         if (!lama) hasil.lama = 'Kata sandi saat ini wajib diisi.';
-        else if (lama !== sandiTersimpan) hasil.lama = 'Kata sandi saat ini tidak sesuai.';
+        else if (!hasToken && lama !== sandiTersimpan) hasil.lama = 'Kata sandi saat ini tidak sesuai.';
 
         if (!baru) hasil.baru = 'Kata sandi baru wajib diisi.';
         else if (!semuaSyaratTerpenuhi) hasil.baru = 'Kata sandi baru belum memenuhi syarat keamanan.';
@@ -219,9 +212,10 @@ function FormGantiSandi() {
         return hasil;
     };
 
-    const kirim = (e) => {
+    const kirim = async (e) => {
         e.preventDefault();
         setStatus(null);
+        setServerMsg('');
         const hasil = validasi();
         setErrors(hasil);
 
@@ -230,16 +224,44 @@ function FormGantiSandi() {
             return;
         }
 
+        if (!hasToken) {
+            setMemproses(true);
+            setTimeout(() => {
+                setSandiTersimpan(baru);
+                setLama('');
+                setBaru('');
+                setKonfirmasi('');
+                setErrors({});
+                setMemproses(false);
+                setStatus('sukses');
+            }, 600);
+            return;
+        }
+
         setMemproses(true);
-        setTimeout(() => {
-            setSandiTersimpan(baru);
+        try {
+            const res = await changePassword({
+                current_password: lama,
+                password: baru,
+                password_confirmation: konfirmasi,
+            });
             setLama('');
             setBaru('');
             setKonfirmasi('');
             setErrors({});
-            setMemproses(false);
             setStatus('sukses');
-        }, 800);
+            setServerMsg(res?.message || 'Kata sandi berhasil diperbarui.');
+        } catch (err) {
+            const fe = err?.fieldErrors || {};
+            setErrors({
+                lama: fe.current_password?.[0],
+                baru: fe.password?.[0],
+            });
+            setServerMsg(err?.message || 'Gagal memperbarui kata sandi.');
+            setStatus('gagal');
+        } finally {
+            setMemproses(false);
+        }
     };
 
     return (
@@ -281,7 +303,6 @@ function FormGantiSandi() {
                     />
                 </div>
 
-                {/* Daftar syarat kata sandi */}
                 <ul className="flex flex-wrap gap-2 mt-4">
                     {syarat.map((s) => (
                         <li
@@ -298,10 +319,10 @@ function FormGantiSandi() {
                 <div className="mt-5 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
                     <div className="flex-1">
                         {status === 'sukses' && (
-                            <BannerStatus jenis="sukses">Kata sandi berhasil diperbarui. Gunakan kata sandi baru saat login berikutnya.</BannerStatus>
+                            <BannerStatus jenis="sukses">{serverMsg || 'Kata sandi berhasil diperbarui. Gunakan kata sandi baru saat login berikutnya.'}</BannerStatus>
                         )}
                         {status === 'gagal' && (
-                            <BannerStatus jenis="gagal">Kata sandi belum dapat diperbarui. Periksa kembali isian yang ditandai merah.</BannerStatus>
+                            <BannerStatus jenis="gagal">{serverMsg || 'Kata sandi belum dapat diperbarui. Periksa kembali isian yang ditandai merah.'}</BannerStatus>
                         )}
                     </div>
                     <button
@@ -320,10 +341,6 @@ function FormGantiSandi() {
         </section>
     );
 }
-
-/* =========================================================
-   SUB-KOMPONEN 3: PreferensiNotifikasi
-   ========================================================= */
 
 function KelompokNotifikasi({ ikon: Ikon, judul, deskripsi, aktifUtama, onUbahUtama, daftar, nilai, onUbahItem }) {
     return (
@@ -454,10 +471,6 @@ function PreferensiNotifikasi() {
     );
 }
 
-/* =========================================================
-   SUB-KOMPONEN 4: SesiAkun (Keluar)
-   ========================================================= */
-
 function SesiAkun({ onKeluar }) {
     return (
         <section className="p-6 md:p-8 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -478,10 +491,6 @@ function SesiAkun({ onKeluar }) {
         </section>
     );
 }
-
-/* =========================================================
-   SUB-KOMPONEN 5: ZonaBahaya
-   ========================================================= */
 
 function ZonaBahaya({ statusAkun, onBukaModal, onBatalkanPengajuan }) {
     return (
@@ -519,12 +528,10 @@ function ZonaBahaya({ statusAkun, onBukaModal, onBatalkanPengajuan }) {
     );
 }
 
-/* =========================================================
-   SUB-KOMPONEN 6: ModalKonfirmasi (Penghapusan Akun)
-   ========================================================= */
-
-function ModalKonfirmasi({ sesiAktif, onTutup, onKonfirmasi }) {
+function ModalKonfirmasi({ sesiAktif, hasToken, onTutup, onKonfirmasi, loading = false, errorMsg = '' }) {
     const [teks, setTeks] = useState('');
+    const [password, setPassword] = useState('');
+    const [ackLoss, setAckLoss] = useState(false);
 
     useEffect(() => {
         const tekanTombol = (e) => {
@@ -534,7 +541,7 @@ function ModalKonfirmasi({ sesiAktif, onTutup, onKonfirmasi }) {
         return () => window.removeEventListener('keydown', tekanTombol);
     }, [onTutup]);
 
-    const bisaLanjut = !sesiAktif && teks === KATA_KONFIRMASI_HAPUS;
+    const bisaLanjut = !sesiAktif && !loading && teks === KATA_KONFIRMASI_HAPUS && (!hasToken || password.length > 0);
 
     return (
         <div
@@ -578,19 +585,52 @@ function ModalKonfirmasi({ sesiAktif, onTutup, onKonfirmasi }) {
                 )}
 
                 {!sesiAktif && (
-                    <div className="mt-4">
-                        <label htmlFor="teks-hapus" className="block text-sm font-bold text-primary mb-1.5">
-                            Ketik <span className="text-red-500">{KATA_KONFIRMASI_HAPUS}</span> untuk melanjutkan
-                        </label>
-                        <input
-                            id="teks-hapus"
-                            type="text"
-                            autoFocus
-                            value={teks}
-                            onChange={(e) => setTeks(e.target.value)}
-                            placeholder={KATA_KONFIRMASI_HAPUS}
-                            className="w-full rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-700 tracking-widest focus:border-red-400 focus:outline-none transition-all duration-200"
-                        />
+                    <div className="mt-4 space-y-3">
+                        {hasToken && (
+                            <div>
+                                <label htmlFor="password-hapus" className="block text-sm font-bold text-primary mb-1.5">
+                                    Masukkan kata sandi akun
+                                </label>
+                                <input
+                                    id="password-hapus"
+                                    type="password"
+                                    value={password}
+                                    onChange={(e) => setPassword(e.target.value)}
+                                    placeholder="Kata sandi akun saat ini"
+                                    className="w-full rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-700 focus:border-red-400 focus:outline-none transition-all duration-200"
+                                />
+                            </div>
+                        )}
+                        <div>
+                            <label htmlFor="teks-hapus" className="block text-sm font-bold text-primary mb-1.5">
+                                Ketik <span className="text-red-500">{KATA_KONFIRMASI_HAPUS}</span> untuk melanjutkan
+                            </label>
+                            <input
+                                id="teks-hapus"
+                                type="text"
+                                autoFocus
+                                value={teks}
+                                onChange={(e) => setTeks(e.target.value)}
+                                placeholder={KATA_KONFIRMASI_HAPUS}
+                                className="w-full rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-700 tracking-widest focus:border-red-400 focus:outline-none transition-all duration-200"
+                            />
+                        </div>
+                        {hasToken && (
+                            <label className="flex items-start gap-2 text-xs text-slate-600 cursor-pointer">
+                                <input
+                                    type="checkbox"
+                                    checked={ackLoss}
+                                    onChange={(e) => setAckLoss(e.target.checked)}
+                                    className="mt-0.5 accent-red-500"
+                                />
+                                <span>Saya memahami seluruh sisa koin yang tersisa di dompet akan hangus secara permanen.</span>
+                            </label>
+                        )}
+                        {errorMsg && (
+                            <div className="rounded-xl border border-red-300 bg-red-50 px-3 py-2 text-xs font-semibold text-red-600">
+                                {errorMsg}
+                            </div>
+                        )}
                     </div>
                 )}
 
@@ -605,14 +645,14 @@ function ModalKonfirmasi({ sesiAktif, onTutup, onKonfirmasi }) {
                     <button
                         type="button"
                         disabled={!bisaLanjut}
-                        onClick={onKonfirmasi}
+                        onClick={() => onKonfirmasi({ password, acknowledge_balance_loss: ackLoss })}
                         className={
                             bisaLanjut
                                 ? 'rounded-full font-medium px-4 py-2 text-sm transition-all duration-200 shadow-sm bg-red-500 hover:brightness-110 text-white'
                                 : 'rounded-full bg-slate-200 text-slate-400 font-medium px-4 py-2 text-sm cursor-not-allowed select-none'
                         }
                     >
-                        Ya, Ajukan Penghapusan
+                        {loading ? 'Menghapus Akun...' : 'Ya, Ajukan Penghapusan'}
                     </button>
                 </div>
             </div>
@@ -620,31 +660,65 @@ function ModalKonfirmasi({ sesiAktif, onTutup, onKonfirmasi }) {
     );
 }
 
-/* =========================================================
-   KOMPONEN UTAMA (merakit semua sub-komponen)
-   ========================================================= */
-
 export default function PengaturanPage({ onKembali, onKeluar }) {
-    const [statusAkun, setStatusAkun] = useState('aktif'); // 'aktif' | 'dihapus'
+    const navigate = useNavigate();
+    const session = useSession();
+    const hasToken = Boolean(tokenStore.get()) && !session?.demo;
+    const [statusAkun, setStatusAkun] = useState('aktif');
     const [bukaModalHapus, setBukaModalHapus] = useState(false);
-    const [sesiAktif, setSesiAktif] = useState(false); // ada sesi bimbingan aktif
-    const [kunciReset, setKunciReset] = useState(0);
+    const [sesiAktif, setSesiAktif] = useState(false);
+    const [hapusLoading, setHapusLoading] = useState(false);
+    const [hapusError, setHapusError] = useState('');
 
-    const tutupModal = () => setBukaModalHapus(false);
+    useEffect(() => {
+        if (!hasToken) return;
+        listBookings(session?.role || 'mentee')
+            .then((res) => {
+                const list = Array.isArray(res?.data) ? res.data : [];
+                const active = list.some((b) => ['menunggu', 'dikonfirmasi', 'berlangsung', 'sengketa'].includes(b.status));
+                setSesiAktif(active);
+            })
+            .catch(() => {});
+    }, [hasToken, session?.role]);
+
+    const tutupModal = () => {
+        setBukaModalHapus(false);
+        setHapusError('');
+    };
 
     const handleKembali = () => {
         if (onKembali) onKembali();
-        else alert('TODO: Kembali ke halaman Profil (dikendalikan oleh ProfilePage.jsx)');
+        else navigate(-1);
     };
 
-    const handleKeluar = () => {
-        if (onKeluar) onKeluar();
-        else alert('TODO: Proses logout dan arahkan ke halaman login (dikendalikan oleh router/AuthContext)');
+    const handleKeluar = async () => {
+        if (onKeluar) {
+            onKeluar();
+            return;
+        }
+        await apiLogout();
+        navigate('/login');
     };
 
-    const konfirmasiHapus = () => {
-        setStatusAkun('dihapus');
-        setBukaModalHapus(false);
+    const konfirmasiHapus = async ({ password, acknowledge_balance_loss } = {}) => {
+        if (!hasToken) {
+            setStatusAkun('dihapus');
+            setBukaModalHapus(false);
+            return;
+        }
+        setHapusError('');
+        setHapusLoading(true);
+        try {
+            await deleteAccount({ password, acknowledge_balance_loss });
+            tokenStore.clear();
+            clearSession();
+            setBukaModalHapus(false);
+            navigate('/login', { replace: true });
+        } catch (err) {
+            setHapusError(err?.message || 'Gagal menghapus akun.');
+        } finally {
+            setHapusLoading(false);
+        }
     };
 
     return (
@@ -662,10 +736,9 @@ export default function PengaturanPage({ onKembali, onKeluar }) {
                     </div>
                 )}
 
-                {/* ===== KARTU PENGATURAN UTAMA ===== */}
                 <div className="bg-white rounded-2xl border border-accent/70 shadow-sm overflow-hidden transition-all duration-200 hover:border-accent">
-                    <FormGantiSandi key={`sandi-${kunciReset}`} />
-                    <PreferensiNotifikasi key={`notif-${kunciReset}`} />
+                    <FormGantiSandi hasToken={hasToken} />
+                    <PreferensiNotifikasi />
                     <SesiAkun onKeluar={handleKeluar} />
                     <ZonaBahaya
                         statusAkun={statusAkun}
@@ -678,8 +751,11 @@ export default function PengaturanPage({ onKembali, onKeluar }) {
             {bukaModalHapus && (
                 <ModalKonfirmasi
                     sesiAktif={sesiAktif}
+                    hasToken={hasToken}
                     onTutup={tutupModal}
                     onKonfirmasi={konfirmasiHapus}
+                    loading={hapusLoading}
+                    errorMsg={hapusError}
                 />
             )}
         </div>

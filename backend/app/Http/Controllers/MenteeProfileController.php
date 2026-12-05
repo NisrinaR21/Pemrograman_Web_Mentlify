@@ -47,7 +47,10 @@ class MenteeProfileController extends Controller
             'bio' => ['sometimes', 'nullable', 'string', 'max:500'],
         ]);
 
-        $userFields = array_intersect_key($data, array_flip(['name', 'prodi', 'avatar_id']));
+        $userFields = array_intersect_key($data, array_flip(['name', 'avatar_id']));
+        if (blank($user->prodi) && array_key_exists('prodi', $data)) {
+            $userFields['prodi'] = $data['prodi'];
+        }
         if (! empty($userFields)) {
             $user->update($userFields);
         }

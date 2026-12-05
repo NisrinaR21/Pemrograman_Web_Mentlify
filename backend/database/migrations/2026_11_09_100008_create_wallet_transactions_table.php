@@ -11,10 +11,10 @@ return new class extends Migration
         Schema::create('wallet_transactions', function (Blueprint $table) {
             $table->id();
             $table->foreignId('user_id')->constrained()->cascadeOnDelete();
-            // top_up, bonus_promo, promo_kedaluwarsa, escrow_tahan, escrow_kembali, pendapatan_sesi, payout_berhasil
+
             $table->string('type');
-            $table->string('balance_type'); // utama / promo / redeemable
-            $table->integer('amount'); // bertanda: + masuk, - keluar
+            $table->string('balance_type');
+            $table->integer('amount');
             $table->unsignedInteger('amount_idr')->nullable();
             $table->unsignedInteger('balance_after');
             $table->string('reference_type')->nullable();

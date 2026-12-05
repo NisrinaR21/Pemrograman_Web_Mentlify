@@ -8,7 +8,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
-/** Payout dari sisi mentor. */
 class PayoutController extends Controller
 {
     use HandlesRuleErrors;
@@ -39,10 +38,15 @@ class PayoutController extends Controller
         ]);
     }
 
-    public function store(Request $request): JsonResponse
+    public function bankAccount(Request $request): JsonResponse
+    {
+        return response()->json($this->payouts->getBankAccount($request->user()));
+    }
+
+    public function saveBankAccount(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'coins' => ['required', 'integer', 'min:1'],
+            'account_type' => ['sometimes', 'string', 'in:bank,ewallet'],
             'bank_name' => ['required', 'string', 'max:60'],
             'account_name' => ['required', 'string', 'max:100'],
             'account_number' => ['required', 'regex:/^[0-9]{5,30}$/'],
@@ -51,10 +55,44 @@ class PayoutController extends Controller
         ]);
 
         return $this->run(function () use ($request, $data) {
-            $p = $this->payouts->request($request->user(), (int) $data['coins'], $data['bank_name'], $data['account_name'], $data['account_number']);
+            $result = $this->payouts->saveBankAccount(
+                $request->user(),
+                $data['account_type'] ?? 'bank',
+                trim($data['bank_name']),
+                trim($data['account_name']),
+                trim($data['account_number'])
+            );
 
             return response()->json([
-                'message' => 'Payout diajukan. Koin ditahan sampai admin keuangan memprosesnya.',
+                'message' => 'Rekening tujuan payout berhasil disimpan secara terenkripsi.',
+                'bank_account' => $result['bank_account'],
+                'has_active_payout' => $result['has_active_payout'],
+            ]);
+        });
+    }
+
+    public function store(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'coins' => ['required', 'integer', 'min:1'],
+            'bank_name' => ['nullable', 'required_with:account_number,account_name', 'string', 'max:60'],
+            'account_name' => ['nullable', 'required_with:bank_name,account_number', 'string', 'max:100'],
+            'account_number' => ['nullable', 'required_with:bank_name,account_name', 'regex:/^[0-9]{5,30}$/'],
+        ], [
+            'account_number.regex' => 'Nomor rekening harus berupa angka 5 sampai 30 digit.',
+        ]);
+
+        return $this->run(function () use ($request, $data) {
+            $p = $this->payouts->request(
+                $request->user(),
+                (int) $data['coins'],
+                $data['bank_name'] ?? null,
+                $data['account_name'] ?? null,
+                $data['account_number'] ?? null
+            );
+
+            return response()->json([
+                'message' => 'Payout diajukan. Koin ditahan sampai Finance Admin memprosesnya.',
                 'payout' => $this->payouts->present($p),
             ], 201);
         });

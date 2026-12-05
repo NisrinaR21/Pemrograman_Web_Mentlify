@@ -3,29 +3,28 @@
 namespace App\Services;
 
 use App\Exceptions\BookingException;
+use App\Models\Booking;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
-/** Langkah 19: hapus akun sendiri dan peninjauan akun oleh admin. */
 class AccountService
 {
     private const ACTIVE_BOOKING = ['menunggu', 'dikonfirmasi', 'berlangsung', 'sengketa'];
 
-    public function __construct(private AuditLogger $audit)
-    {
+    public function __construct(
+        private AuditLogger $audit,
+        private EscrowService $escrow,
+        private NotificationService $notify,
+    ) {
     }
 
-    /**
-     * Hapus akun = anonimisasi. Baris tetap ada karena booking, sengketa, dan AuditLog masih merujuknya.
-     * Ditolak kalau masih ada sesi aktif atau payout berjalan. Saldo yang tersisa hangus dan harus diakui.
-     */
     public function deleteOwn(User $user, string $password, bool $acknowledgeLoss): void
     {
         if ($user->role !== 'mentee' && $user->role !== 'mentor') {
-            throw new BookingException('Akun admin dikelola oleh super admin, tidak bisa dihapus sendiri.', 403, 'akun_admin');
+            throw new BookingException('Akun admin dikelola oleh System Administrator, tidak bisa dihapus sendiri.', 403, 'akun_admin');
         }
 
         if (! Hash::check($password, $user->password)) {
@@ -70,7 +69,7 @@ class AccountService
             if ($mentor) {
                 DB::table('mentor_profiles')->where('user_id', $id)->update(['redeemable_balance' => 0, 'non_redeemable_balance' => 0, 'updated_at' => now()]);
                 DB::table('mentor_topic')->where('mentor_id', $id)->delete();
-                // Tanpa jadwal, mentor tidak muncul lagi di pencarian dan tidak bisa dipesan.
+
                 DB::table('availabilities')->where('mentor_id', $id)->delete();
             }
 
@@ -88,17 +87,9 @@ class AccountService
         });
     }
 
-    /**
-     * Admin menangguhkan, memblokir, atau mengaktifkan kembali akun.
-     * - suspended / kembali dari suspended: admin_verifikator atau super_admin
-     * - blocked / kembali dari blocked: hanya super_admin
-     * - akun admin tidak bisa diubah lewat sini, dan admin tidak bisa mengubah dirinya sendiri
-     *
-     * @return array{user: User, from: string, active_bookings: int}
-     */
-    public function setStatus(User $admin, int $userId, string $status, ?string $reason): array
+    public function setStatus(User $admin, int $userId, string $status, ?string $reason, ?string $balanceDisposition = null): array
     {
-        return DB::transaction(function () use ($admin, $userId, $status, $reason) {
+        return DB::transaction(function () use ($admin, $userId, $status, $reason, $balanceDisposition) {
             $u = User::lockForUpdate()->find($userId);
 
             if (! $u) {
@@ -110,7 +101,7 @@ class AccountService
             }
 
             if (! in_array($u->role, ['mentee', 'mentor'], true)) {
-                throw new BookingException('Akun admin dikelola lewat seeder atau super admin, bukan lewat peninjauan akun.', 403, 'akun_admin');
+                throw new BookingException('Akun admin dikelola lewat seeder atau System Administrator, bukan lewat peninjauan akun.', 403, 'akun_admin');
             }
 
             $from = (string) $u->account_status;
@@ -126,7 +117,7 @@ class AccountService
             $isSuper = $admin->role === 'super_admin';
 
             if (($status === 'blocked' || $from === 'blocked') && ! $isSuper) {
-                throw new BookingException('Hanya super admin yang bisa memblokir atau membuka blokir akun.', 403, 'butuh_super_admin');
+                throw new BookingException('Hanya System Administrator yang bisa memblokir atau membuka blokir akun.', 403, 'butuh_super_admin');
             }
 
             if (in_array($status, ['suspended', 'blocked'], true) && ($reason === null || mb_strlen(trim($reason)) < 5)) {
@@ -136,22 +127,63 @@ class AccountService
             $u->account_status = $status;
             $u->save();
 
-            if ($status !== 'active') {
+            $cancelledCount = 0;
+            if (in_array($status, ['suspended', 'blocked'], true)) {
                 $u->tokens()->delete();
+
+                $bookingsToCancel = Booking::lockForUpdate()
+                    ->where(fn ($q) => $q->where('mentee_id', $u->id)->orWhere('mentor_id', $u->id))
+                    ->whereIn('status', ['menunggu', 'dikonfirmasi'])
+                    ->get();
+
+                foreach ($bookingsToCancel as $booking) {
+                    $this->escrow->refund($booking, 100);
+                    $booking->status = 'dibatalkan_sistem';
+                    $booking->active_slot = null;
+                    $booking->cancelled_at = now();
+                    $booking->status_note = $status === 'blocked'
+                        ? 'Dibatalkan otomatis karena salah satu pihak diblokir.'
+                        : 'Dibatalkan otomatis karena salah satu pihak ditangguhkan.';
+                    $booking->save();
+
+                    $otherId = (int) $booking->mentee_id === (int) $u->id
+                        ? (int) $booking->mentor_id
+                        : (int) $booking->mentee_id;
+
+                    $this->notify->send(
+                        $otherId,
+                        'booking_dibatalkan',
+                        'Sesi dibatalkan oleh sistem',
+                        'Sesi #'.$booking->id.' dibatalkan otomatis dengan pengembalian koin 100% karena penindakan akun lawan sesi.',
+                        ['booking_id' => (int) $booking->id]
+                    );
+                    $cancelledCount++;
+                }
             }
 
             $active = DB::table('bookings')
                 ->where(fn ($q) => $q->where('mentee_id', $u->id)->orWhere('mentor_id', $u->id))
                 ->whereIn('status', self::ACTIVE_BOOKING)->count();
 
-            $this->audit->record($admin, 'akun.status', 'user', (int) $u->id, [
+            $meta = [
                 'from' => $from,
                 'to' => $status,
-                'reason' => $reason !== null ? mb_substr($reason, 0, 500) : null,
+                'reason' => $reason !== null ? mb_substr(trim($reason), 0, 500) : null,
+                'cancelled_bookings' => $cancelledCount,
                 'active_bookings' => $active,
-            ]);
+            ];
+            if ($balanceDisposition !== null && trim($balanceDisposition) !== '') {
+                $meta['balance_disposition'] = mb_substr(trim($balanceDisposition), 0, 500);
+            }
 
-            return ['user' => $u, 'from' => $from, 'active_bookings' => $active];
+            $this->audit->record($admin, 'akun.status', 'user', (int) $u->id, $meta);
+
+            return [
+                'user' => $u,
+                'from' => $from,
+                'cancelled_bookings' => $cancelledCount,
+                'active_bookings' => $active,
+            ];
         });
     }
 }

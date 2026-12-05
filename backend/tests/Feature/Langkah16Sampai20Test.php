@@ -19,8 +19,6 @@ class Langkah16Sampai20Test extends TestCase
 {
     use RefreshDatabase;
 
-    // ------------------------------------------------------------ pembantu
-
     private function user(string $email, string $role, bool $wallet = true): User
     {
         $u = new User();
@@ -62,11 +60,10 @@ class Langkah16Sampai20Test extends TestCase
 
     private function admin(string $role): User
     {
-        // Satu akun per peran: dipanggil berulang tidak membuat e-mail dobel.
+
         return User::where('email', $role.'@mentlify.test')->first() ?? $this->user($role.'@mentlify.test', $role, false);
     }
 
-    /** Mentor + mentee + satu booking dikonfirmasi. Mengembalikan [mentor, mentee, bookingId]. */
     private function scenario(string $tag, int $price = 20): array
     {
         $mentor = $this->mentor("m$tag@umrah.ac.id", $price);
@@ -97,8 +94,6 @@ class Langkah16Sampai20Test extends TestCase
         return DB::table('mentor_profiles')->where('user_id', $m->id)->first();
     }
 
-    // ------------------------------------------------------------ 16: ulasan
-
     public function test_mentee_memberi_ulasan_dan_rating_mentor_dihitung(): void
     {
         [$mentor, $mentee, $id] = $this->scenario('r1');
@@ -112,17 +107,14 @@ class Langkah16Sampai20Test extends TestCase
         $this->assertSame(1, (int) $m->rating_count);
         $this->assertSame(5.0, (float) $m->rating_avg);
 
-        // Ulasan tampil publik dengan nama singkat, mentor baru (kurang dari 5 ulasan).
         Sanctum::actingAs($this->user('lain@umrah.ac.id', 'mentee'));
         $res = $this->getJson('/api/mentors/'.$mentor->id.'/reviews')->assertOk();
         $res->assertJsonPath('summary.rating_count', 1)->assertJsonPath('summary.is_new', true);
         $this->assertSame('Er1 T.', $res->json('data.0.mentee'));
 
-        // Mentor melihat ulasannya sendiri.
         Sanctum::actingAs($mentor);
         $this->getJson('/api/mentor/reviews')->assertOk()->assertJsonCount(1, 'data');
 
-        // Mentor mendapat notifikasi.
         $this->assertSame(1, DB::table('app_notifications')->where('user_id', $mentor->id)->where('type', 'ulasan_baru')->count());
     }
 
@@ -152,9 +144,9 @@ class Langkah16Sampai20Test extends TestCase
         Sanctum::actingAs($mentee);
         $rid = $this->postJson("/api/bookings/$id/review", ['rating' => 1, 'comment' => 'Kasar dan tidak pantas.'])->assertCreated()->json('review.id');
 
-        $verifikator = $this->admin('admin_verifikator');
-        Sanctum::actingAs($verifikator);
-        $this->postJson("/api/admin/reviews/$rid/hide", [])->assertStatus(422); // catatan wajib
+        $sengketa = $this->admin('admin_sengketa');
+        Sanctum::actingAs($sengketa);
+        $this->postJson("/api/admin/reviews/$rid/hide", [])->assertStatus(422);
         $this->postJson("/api/admin/reviews/$rid/hide", ['note' => 'Mengandung kata kasar.'])->assertOk();
 
         $m = $this->mentorRow($mentor);
@@ -162,26 +154,22 @@ class Langkah16Sampai20Test extends TestCase
         $this->assertSame(0.0, (float) $m->rating_avg);
         $this->postJson("/api/admin/reviews/$rid/hide", ['note' => 'Sekali lagi.'])->assertStatus(409);
         $this->getJson('/api/admin/reviews?status=disembunyikan')->assertOk()->assertJsonCount(1, 'data');
-        $this->assertDatabaseHas('audit_logs', ['action' => 'ulasan.sembunyikan', 'target_id' => $rid, 'actor_id' => $verifikator->id]);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'ulasan.sembunyikan', 'target_id' => $rid, 'actor_id' => $sengketa->id]);
 
-        // Tidak tampil publik.
         Sanctum::actingAs($mentee);
         $this->getJson('/api/mentors/'.$mentor->id.'/reviews')->assertOk()->assertJsonCount(0, 'data');
 
-        Sanctum::actingAs($verifikator);
+        Sanctum::actingAs($sengketa);
         $this->postJson("/api/admin/reviews/$rid/restore", [])->assertOk();
         $this->assertSame(1, (int) $this->mentorRow($mentor)->rating_count);
 
-        // Peran lain tidak boleh memoderasi.
-        foreach ([$mentor, $mentee, $this->admin('admin_sengketa'), $this->admin('admin_keuangan')] as $other) {
+        foreach ([$mentor, $mentee, $this->admin('admin_verifikator'), $this->admin('admin_keuangan')] as $other) {
             Sanctum::actingAs($other);
             $this->postJson("/api/admin/reviews/$rid/hide", ['note' => 'Coba-coba saja.'])->assertStatus(403);
         }
 
         $this->assertTrue(app(AuditLogger::class)->verify()['valid']);
     }
-
-    // ------------------------------------------------------------ 17: payout
 
     private function mentorWithEarnings(string $email, int $redeemable, int $nonRedeemable = 0): User
     {
@@ -211,13 +199,12 @@ class Langkah16Sampai20Test extends TestCase
 
         $this->getJson('/api/mentor/payouts')->assertOk()->assertJsonPath('rules.min_coins', 100)->assertJsonPath('balance.held_payout', 100);
 
-        // Admin keuangan diberi notifikasi.
         $this->assertSame(1, DB::table('app_notifications')->where('user_id', $keuangan->id)->where('type', 'payout_baru')->count());
     }
 
     public function test_payout_aturan_minimum_saldo_dan_koin_promo(): void
     {
-        $m = $this->mentorWithEarnings('pm2@umrah.ac.id', 120, 500); // 500 koin promo tidak bisa dicairkan
+        $m = $this->mentorWithEarnings('pm2@umrah.ac.id', 120, 500);
 
         Sanctum::actingAs($m);
         $this->postJson('/api/mentor/payouts', ['coins' => 99] + self::REK)->assertStatus(422)->assertJsonPath('code', 'di_bawah_minimum');
@@ -239,7 +226,6 @@ class Langkah16Sampai20Test extends TestCase
         $p1 = $this->postJson('/api/mentor/payouts', ['coins' => 100] + self::REK)->json('payout.id');
         $p2 = $this->postJson('/api/mentor/payouts', ['coins' => 100] + self::REK)->json('payout.id');
 
-        // Super admin dan admin sengketa tidak boleh memproses; mentor tidak boleh membuka antrean.
         foreach ([$this->admin('super_admin'), $this->admin('admin_sengketa'), $this->admin('admin_verifikator')] as $other) {
             Sanctum::actingAs($other);
             $this->postJson("/api/admin/payouts/$p1/pay", ['transfer_ref' => 'TRX-1'])->assertStatus(403);
@@ -249,7 +235,6 @@ class Langkah16Sampai20Test extends TestCase
         Sanctum::actingAs($m);
         $this->getJson('/api/admin/payouts')->assertStatus(403);
 
-        // Super admin boleh melihat.
         Sanctum::actingAs($this->admin('super_admin'));
         $this->getJson('/api/admin/payouts')->assertOk()->assertJsonCount(2, 'data');
 
@@ -259,10 +244,9 @@ class Langkah16Sampai20Test extends TestCase
         $this->postJson("/api/admin/payouts/$p1/pay", ['transfer_ref' => 'TRX-2'])->assertStatus(409);
 
         $row = $this->mentorRow($m);
-        $this->assertSame(100, (int) $row->held_payout_balance);   // tinggal p2
+        $this->assertSame(100, (int) $row->held_payout_balance);
         $this->assertSame(100, (int) $row->redeemable_balance);
 
-        // Ditolak: catatan wajib, koin kembali ke saldo pendapatan.
         $this->postJson("/api/admin/payouts/$p2/reject", [])->assertStatus(422);
         $this->postJson("/api/admin/payouts/$p2/reject", ['note' => 'Nomor rekening tidak cocok.'])->assertOk()->assertJsonPath('payout.status', 'ditolak');
 
@@ -274,11 +258,9 @@ class Langkah16Sampai20Test extends TestCase
         $this->assertDatabaseHas('audit_logs', ['action' => 'payout.ditolak', 'target_id' => $p2, 'actor_id' => $keuangan->id]);
         $this->assertTrue(app(AuditLogger::class)->verify()['valid']);
 
-        // Mentor diberi tahu hasilnya.
         $this->assertSame(1, DB::table('app_notifications')->where('user_id', $m->id)->where('type', 'payout_dibayar')->count());
         $this->assertSame(1, DB::table('app_notifications')->where('user_id', $m->id)->where('type', 'payout_ditolak')->count());
 
-        // Ringkasan keuangan.
         $s = $this->getJson('/api/admin/payouts/summary')->assertOk()->json();
         $this->assertSame(1, $s['payouts_paid']['count']);
         $this->assertSame(95000, $s['payouts_paid']['net_idr']);
@@ -290,7 +272,6 @@ class Langkah16Sampai20Test extends TestCase
     {
         [$mentor, $mentee, $id] = $this->scenario('f1', 20);
 
-        // Mentee batal kurang dari 6 jam: 0% refund, jadi 20 koin tinggal di platform.
         DB::table('bookings')->where('id', $id)->update([
             'status' => 'dibatalkan_mentee', 'escrow_main' => 20, 'escrow_promo' => 0, 'refunded_main' => 0, 'refunded_promo' => 0,
         ]);
@@ -301,13 +282,10 @@ class Langkah16Sampai20Test extends TestCase
         $this->assertSame(20000, $s['cancellation_forfeit']['main_idr']);
     }
 
-    // ------------------------------------------------------------ 18: notifikasi
-
     public function test_notifikasi_daftar_tandai_dibaca_dan_isolasi(): void
     {
         [$mentor, $mentee, $id] = $this->scenario('n1');
 
-        // Mentor menerima booking baru; mentee menerima konfirmasi.
         Sanctum::actingAs($mentor);
         $res = $this->getJson('/api/notifications')->assertOk();
         $this->assertSame(1, $res->json('unread_count'));
@@ -317,7 +295,6 @@ class Langkah16Sampai20Test extends TestCase
         Sanctum::actingAs($mentee);
         $this->assertSame('booking_dikonfirmasi', $this->getJson('/api/notifications')->json('data.0.type'));
 
-        // Notifikasi orang lain tidak bisa dibaca.
         $this->postJson("/api/notifications/$nid/read")->assertStatus(404);
 
         Sanctum::actingAs($mentor);
@@ -338,7 +315,6 @@ class Langkah16Sampai20Test extends TestCase
         $this->postJson("/api/bookings/$id/cancel", [])->assertOk();
         $this->assertSame(1, DB::table('app_notifications')->where('user_id', $mentor->id)->where('type', 'booking_dibatalkan')->count());
 
-        // Sengketa: kedua pihak dan admin sengketa diberi notifikasi.
         [$mentor2, $mentee2, $id2] = $this->scenario('n3');
         $b = \App\Models\Booking::find($id2);
         $did = app(\App\Services\DisputeService::class)->open($b, 'mentor_tidak_hadir', $mentee2->id, 'Tidak muncul.');
@@ -349,8 +325,6 @@ class Langkah16Sampai20Test extends TestCase
         $this->assertGreaterThan(0, $did);
     }
 
-    // ------------------------------------------------------------ 19: kata sandi dan akun
-
     public function test_lupa_dan_atur_ulang_kata_sandi(): void
     {
         Notification::fake();
@@ -359,7 +333,7 @@ class Langkah16Sampai20Test extends TestCase
 
         $a = $this->postJson('/api/password/forgot', ['email' => 'lupa@umrah.ac.id'])->assertOk()->json('message');
         $b = $this->postJson('/api/password/forgot', ['email' => 'tidakada@umrah.ac.id'])->assertOk()->json('message');
-        $this->assertSame($a, $b); // tidak membocorkan apakah e-mail terdaftar
+        $this->assertSame($a, $b);
 
         $token = null;
         Notification::assertSentTo($u, PasswordResetNotification::class, function ($n) use (&$token) {
@@ -373,9 +347,9 @@ class Langkah16Sampai20Test extends TestCase
         $this->postJson('/api/password/reset', ['password' => 'lemah', 'password_confirmation' => 'lemah'] + $base)->assertStatus(422);
         $this->postJson('/api/password/reset', ['token' => 'salah'] + $base)->assertStatus(422);
         $this->postJson('/api/password/reset', $base)->assertOk();
-        $this->postJson('/api/password/reset', $base)->assertStatus(422); // token sekali pakai
+        $this->postJson('/api/password/reset', $base)->assertStatus(422);
 
-        $this->assertSame(0, $u->tokens()->count()); // sesi lama dicabut
+        $this->assertSame(0, $u->tokens()->count());
         $this->postJson('/api/login', ['email' => 'lupa@umrah.ac.id', 'password' => 'Passw0rdA'])->assertStatus(401);
         $this->postJson('/api/login', ['email' => 'lupa@umrah.ac.id', 'password' => 'BaruPassw0rd'])->assertOk();
     }
@@ -442,7 +416,12 @@ class Langkah16Sampai20Test extends TestCase
         $target = $this->user('target@umrah.ac.id', 'mentee');
         $target->createToken('sesi');
 
+        // Sesuai SRS 5.16, Mentor Verifier tidak punya akses ke manajemen/suspensi akun (403).
         Sanctum::actingAs($verifikator);
+        $this->getJson('/api/admin/users')->assertStatus(403);
+        $this->postJson('/api/admin/users/'.$target->id.'/status', ['status' => 'suspended', 'reason' => 'Coba tangguhkan.'])->assertStatus(403);
+
+        Sanctum::actingAs($super);
         $this->getJson('/api/admin/users?role=mentee&q=target')->assertOk()->assertJsonCount(1, 'data');
         $this->getJson('/api/admin/users/'.$target->id)->assertOk()->assertJsonPath('user.account_status', 'active');
 
@@ -451,21 +430,19 @@ class Langkah16Sampai20Test extends TestCase
             ->assertJsonPath('user.account_status', 'suspended');
 
         $this->assertSame(0, $target->tokens()->count());
-        $this->postJson('/api/login', ['email' => 'target@umrah.ac.id', 'password' => 'Passw0rdA'])->assertStatus(403);
-        $this->assertDatabaseHas('audit_logs', ['action' => 'akun.status', 'target_id' => $target->id, 'actor_id' => $verifikator->id]);
-
-        // Blokir hanya super admin.
-        $this->postJson('/api/admin/users/'.$target->id.'/status', ['status' => 'blocked', 'reason' => 'Pelanggaran berat.'])->assertStatus(403);
+        $this->postJson('/api/login', ['email' => 'target@umrah.ac.id', 'password' => 'Passw0rdA'])
+            ->assertOk()
+            ->assertJsonPath('read_only', true);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'akun.status', 'target_id' => $target->id, 'actor_id' => $super->id]);
 
         $this->postJson('/api/admin/users/'.$target->id.'/status', ['status' => 'active'])->assertOk();
         $this->postJson('/api/login', ['email' => 'target@umrah.ac.id', 'password' => 'Passw0rdA'])->assertOk();
 
-        Sanctum::actingAs($super);
         $this->postJson('/api/admin/users/'.$target->id.'/status', ['status' => 'blocked', 'reason' => 'Pelanggaran berat.'])->assertOk();
         Sanctum::actingAs($verifikator);
-        $this->postJson('/api/admin/users/'.$target->id.'/status', ['status' => 'active'])->assertStatus(403); // buka blokir: super admin
+        $this->postJson('/api/admin/users/'.$target->id.'/status', ['status' => 'active'])->assertStatus(403);
 
-        // Akun admin dan diri sendiri tidak bisa diubah; peran lain tidak punya akses.
+        Sanctum::actingAs($super);
         $this->postJson('/api/admin/users/'.$super->id.'/status', ['status' => 'suspended', 'reason' => 'Percobaan saja.'])->assertStatus(403);
         $this->postJson('/api/admin/users/'.$verifikator->id.'/status', ['status' => 'suspended', 'reason' => 'Percobaan saja.'])->assertStatus(403);
         Sanctum::actingAs($this->admin('admin_keuangan'));
@@ -475,8 +452,6 @@ class Langkah16Sampai20Test extends TestCase
 
         $this->assertTrue(app(AuditLogger::class)->verify()['valid']);
     }
-
-    // ------------------------------------------------------------ 20: modul opsional
 
     private function soal(array $over = []): array
     {
@@ -497,7 +472,7 @@ class Langkah16Sampai20Test extends TestCase
 
         Sanctum::actingAs($m);
         $id = $this->postJson('/api/mentor/question-bank', $this->soal())->assertCreated()->json('question.id');
-        // Topik yang tidak dipilih mentor di profil harus ditolak.
+
         $this->postJson('/api/mentor/question-bank', $this->soal(['topic' => 'Statistik']))->assertStatus(422)->assertJsonPath('code', 'topik_tidak_sesuai');
         $this->postJson('/api/mentor/question-bank', $this->soal(['xp' => 25]))->assertStatus(422);
         $this->postJson('/api/mentor/question-bank', $this->soal(['xp' => 4]))->assertStatus(422);
@@ -507,14 +482,12 @@ class Langkah16Sampai20Test extends TestCase
         $this->putJson("/api/mentor/question-bank/$id", $this->soal(['xp' => 20]))->assertOk()->assertJsonPath('question.xp', 20);
         $this->getJson('/api/mentor/question-bank')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('mentor_topics.0', 'Frontend');
 
-        // Mentor lain tidak bisa mengubah atau menghapus; mentee tidak punya akses.
         Sanctum::actingAs($this->mentor('bs2@umrah.ac.id'));
         $this->putJson("/api/mentor/question-bank/$id", $this->soal())->assertStatus(404);
         $this->deleteJson("/api/mentor/question-bank/$id")->assertStatus(404);
         Sanctum::actingAs($this->user('bs-mentee@umrah.ac.id', 'mentee'));
         $this->getJson('/api/mentor/question-bank')->assertStatus(403);
 
-        // Mentor yang belum disetujui tidak bisa menerbitkan soal.
         $baru = $this->mentor('bs3@umrah.ac.id');
         DB::table('mentor_profiles')->where('user_id', $baru->id)->update(['verification_status' => 'menunggu']);
         Sanctum::actingAs($baru);
@@ -538,27 +511,23 @@ class Langkah16Sampai20Test extends TestCase
 
         Sanctum::actingAs($mentee);
         $daily = $this->getJson('/api/gamification/quiz/daily')->assertOk();
-        $this->assertCount(5, $daily->json('questions')); // batas 5 soal per hari
-        $this->assertArrayNotHasKey('correct_index', $daily->json('questions.0')); // kunci tidak bocor
+        $this->assertCount(5, $daily->json('questions'));
+        $this->assertArrayNotHasKey('correct_index', $daily->json('questions.0'));
 
-        // Salah: tanpa XP, tapi streak tetap dihitung.
         $r = $this->postJson('/api/gamification/quiz/answer', ['question_id' => $ids[0], 'selected' => 0])->assertOk();
         $this->assertFalse($r->json('correct'));
         $this->assertSame(1, $r->json('correct_index'));
         $this->assertSame(0, $r->json('xp_awarded'));
         $this->assertSame(1, $r->json('stats.streak'));
 
-        // Soal yang sama tidak bisa dijawab dua kali hari ini.
         $this->postJson('/api/gamification/quiz/answer', ['question_id' => $ids[0], 'selected' => 1])->assertStatus(409)->assertJsonPath('code', 'sudah_dijawab');
 
-        // 4 jawaban benar x 20 XP = 80 XP.
         foreach (array_slice($ids, 1, 4) as $qid) {
             $this->postJson('/api/gamification/quiz/answer', ['question_id' => $qid, 'selected' => 1])->assertOk()->assertJsonPath('correct', true);
         }
         $this->assertSame(80, $this->getJson('/api/gamification')->json('stats.xp'));
         $this->postJson('/api/gamification/quiz/answer', ['question_id' => $ids[5], 'selected' => 1])->assertStatus(422)->assertJsonPath('code', 'batas_harian');
 
-        // Hari berikutnya: streak 2, lalu level 2 setelah XP mencapai 100.
         $this->travelTo(now()->addDay());
         $r = $this->postJson('/api/gamification/quiz/answer', ['question_id' => $ids[5], 'selected' => 1])->assertOk();
         $this->assertSame(100, $r->json('stats.xp'));
@@ -566,12 +535,10 @@ class Langkah16Sampai20Test extends TestCase
         $this->assertSame(0, $r->json('stats.xp_in_level'));
         $this->assertSame(2, $r->json('stats.streak'));
 
-        // Lewat dua hari tanpa aktivitas: streak putus (0), dan kembali 1 saat menjawab lagi.
         $this->travelTo(now()->addDays(3));
         $this->assertSame(0, $this->getJson('/api/gamification')->json('stats.streak'));
         $this->postJson('/api/gamification/quiz/answer', ['question_id' => $ids[0], 'selected' => 1])->assertOk()->assertJsonPath('stats.streak', 1);
 
-        // Mentor tidak punya akses kuis mentee.
         Sanctum::actingAs($m);
         $this->getJson('/api/gamification/quiz/daily')->assertStatus(403);
     }
@@ -581,7 +548,6 @@ class Langkah16Sampai20Test extends TestCase
         $mentee = $this->user('ms1@umrah.ac.id', 'mentee');
         Sanctum::actingAs($mentee);
 
-        // Awal daftar: profil, prodi, avatar, dan koin masih kosong (0).
         $me = $this->getJson('/api/me')->assertOk()->json();
         $this->assertNull($me['user']['avatar_id']);
         $this->assertNull($me['user']['prodi']);
@@ -594,10 +560,8 @@ class Langkah16Sampai20Test extends TestCase
         $this->assertFalse($m['missions'][0]['completed']);
         $this->assertFalse($m['chest']['available']);
 
-        // Misi tidak bisa diklaim manual.
         $this->postJson('/api/gamification/missions/profil/claim')->assertStatus(422)->assertJsonPath('code', 'misi_otomatis');
 
-        // Isi profil + avatar + minat -> misi 'profil' selesai otomatis & dapat +15 koin, +20 XP.
         $topic = Topic::firstOrCreate(['name' => 'Frontend'], ['category' => 'Frontend']);
         $this->putJson('/api/mentee/profile', [
             'prodi' => 'Teknik Informatika',
@@ -611,7 +575,6 @@ class Langkah16Sampai20Test extends TestCase
         $this->assertSame(20, $afterProfil['stats']['xp']);
         $this->assertSame(15, $afterProfil['stats']['coins_total']);
 
-        // Atur jadwal luang -> misi 'jadwal' selesai otomatis (+10 koin, +20 XP).
         $this->postJson('/api/me/availabilities', [
             'day_of_week' => 1,
             'start_time' => '10:00',
@@ -624,20 +587,17 @@ class Langkah16Sampai20Test extends TestCase
         $this->assertSame(40, $afterJadwal['stats']['xp']);
         $this->assertSame(25, $afterJadwal['stats']['coins_total']);
 
-        // Peti terkunci sebelum semua misi selesai.
         $this->postJson('/api/gamification/missions/chest')->assertStatus(422)->assertJsonPath('code', 'misi_belum_lengkap');
 
-        // Pakai koin hasil misi (25 koin) untuk memesan sesi mentor (tarif 20 koin).
         $mentor = $this->mentor('ms-mentor@umrah.ac.id', 20);
         $slot = $this->getJson('/api/mentors/'.$mentor->id)->assertOk()->json('mentor.next_slots')[0];
         $this->postJson('/api/bookings', ['mentor_id' => $mentor->id, 'start_at' => $slot])->assertCreated();
 
-        // Misi 'sesi_perdana' otomatis selesai (+50 XP, +15 koin) -> peti terbuka.
         $afterBook = $this->getJson('/api/gamification/missions')->assertOk()->json();
         $this->assertTrue($afterBook['missions'][2]['completed']);
         $this->assertTrue($afterBook['chest']['available']);
         $this->assertSame(90, $afterBook['stats']['xp']);
-        $this->assertSame(20, $afterBook['stats']['coins_total']); // 25 - 20 (escrow) + 15 (reward) = 20
+        $this->assertSame(20, $afterBook['stats']['coins_total']);
 
         $this->postJson('/api/gamification/missions/chest')->assertOk()->assertJsonPath('xp_awarded', 10);
         $this->postJson('/api/gamification/missions/chest')->assertStatus(409)->assertJsonPath('code', 'sudah_diklaim');
@@ -670,5 +630,79 @@ class Langkah16Sampai20Test extends TestCase
         $this->assertTrue($m1['missions'][0]['completed']);
         $this->assertTrue($m1['missions'][1]['completed']);
         $this->assertTrue($m1['missions'][2]['completed']);
+    }
+
+    public function test_konsol_super_admin_konfigurasi_paket_admin_koreksi_dan_pembatalan_sanksi(): void
+    {
+        $super = $this->admin('super_admin');
+        $verifikator = $this->admin('admin_verifikator');
+        [$mentor, $mentee, $bookingId] = $this->scenario('sa1', 30);
+
+        Sanctum::actingAs($verifikator);
+        $this->getJson('/api/admin/config')->assertStatus(403);
+        $this->getJson('/api/admin/packages')->assertStatus(403);
+        $this->getJson('/api/admin/admins')->assertStatus(403);
+        $this->getJson('/api/admin/wallet-corrections')->assertStatus(403);
+
+        Sanctum::actingAs($super);
+        $this->getJson('/api/admin/config')->assertOk()->assertJsonPath('config.kurs_per_koin', 1000);
+        $this->putJson('/api/admin/config', [
+            'kurs_per_koin' => 1200,
+            'tarif_minimum' => 5,
+            'tarif_maksimum' => 120,
+            'commission_percent' => 15,
+            'full_refund_hours' => 24,
+            'mentor_violation_hours' => 6,
+            'sla_working_days' => 3,
+            'match_weights' => ['topik' => 0.4, 'jadwal' => 0.3, 'rating' => 0.2, 'tarif' => 0.2],
+        ])->assertStatus(422);
+
+        $this->putJson('/api/admin/config', [
+            'kurs_per_koin' => 1200,
+            'tarif_minimum' => 5,
+            'tarif_maksimum' => 120,
+            'commission_percent' => 15,
+            'full_refund_hours' => 24,
+            'mentor_violation_hours' => 6,
+            'sla_working_days' => 3,
+            'match_weights' => ['topik' => 0.4, 'jadwal' => 0.3, 'rating' => 0.2, 'tarif' => 0.1],
+        ])->assertOk()->assertJsonPath('config.kurs_per_koin', 1200);
+
+        $this->getJson('/api/admin/packages')->assertOk()->assertJsonCount(5, 'packages');
+        $this->postJson('/api/admin/packages', [
+            'code' => 'P150',
+            'harga' => 150000,
+            'utama' => 150,
+            'bonus' => 25,
+            'label' => 'Promo UTS',
+        ])->assertCreated();
+        $this->postJson('/api/admin/packages/P150/toggle')->assertOk()->assertJsonPath('active', false);
+
+        $newAdminId = $this->postJson('/api/admin/admins', [
+            'name' => 'Admin Sengketa Dua',
+            'email' => 'sengketa2@umrah.ac.id',
+            'password' => 'Passw0rdAdm',
+            'role' => 'admin_sengketa',
+        ])->assertCreated()->json('admin.id');
+        $this->postJson("/api/admin/admins/$newAdminId/toggle")->assertOk()->assertJsonPath('account_status', 'suspended');
+
+        $beforeMain = (int) DB::table('mentee_profiles')->where('user_id', $mentee->id)->value('main_balance');
+        $this->postJson('/api/admin/wallet-corrections', [
+            'identifier' => "#BK-$bookingId",
+            'booking_party' => 'mentee',
+            'balance_type' => 'utama',
+            'amount' => 15,
+            'reason' => 'Kompensasi kesalahan sistem pembayaran.',
+        ])->assertCreated();
+        $this->assertSame($beforeMain + 15, (int) DB::table('mentee_profiles')->where('user_id', $mentee->id)->value('main_balance'));
+
+        $this->postJson('/api/admin/users/'.$mentor->id.'/status', [
+            'status' => 'suspended',
+            'reason' => 'Pelanggaran berulang sebelum sesi.',
+        ])->assertOk()->assertJsonPath('cancelled_bookings', 1);
+
+        $this->assertSame('dibatalkan_sistem', DB::table('bookings')->where('id', $bookingId)->value('status'));
+        $this->assertSame($beforeMain + 15 + 30, (int) DB::table('mentee_profiles')->where('user_id', $mentee->id)->value('main_balance'));
+        $this->assertTrue(app(AuditLogger::class)->verify()['valid']);
     }
 }

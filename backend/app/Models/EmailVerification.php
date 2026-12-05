@@ -29,10 +29,6 @@ class EmailVerification extends Model
         return $this->belongsTo(User::class);
     }
 
-    /**
-     * Nonaktifkan token lama, buat token baru (berlaku 24 jam), lalu kirim e-mail.
-     * Hanya hash token yang disimpan. Mengembalikan URL verifikasi.
-     */
     public static function sendTo(User $user): string
     {
         static::where('user_id', $user->id)

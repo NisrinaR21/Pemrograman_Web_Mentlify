@@ -16,7 +16,7 @@ return new class extends Migration
             $table->unsignedInteger('amount_idr');
             $table->unsignedInteger('coins_main');
             $table->unsignedInteger('coins_bonus')->default(0);
-            $table->string('status')->default('pending'); // pending / success / expired
+            $table->string('status')->default('pending');
             $table->timestamp('expires_at');
             $table->timestamp('paid_at')->nullable();
             $table->timestamps();

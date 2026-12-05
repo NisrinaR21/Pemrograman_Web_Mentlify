@@ -1,207 +1,307 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
     ArrowLeft,
     Check,
     Clock,
     FileText,
     Lock,
+    Paperclip,
     ShieldCheck,
     UploadCloud,
-    Video,
     AlertCircle,
-    Bell,
     ArrowUpRight,
-    Sparkles,
+    Send,
 } from 'lucide-react';
+import { tokenStore } from '../../api/client.js';
+import { useSession } from '../../api/session.js';
+import {
+    addDisputeNote,
+    fetchDisputeAttachmentBlob,
+    getDispute,
+    listDisputes,
+    reportNoShow,
+} from '../../api/booking.js';
 
-export default function AjuBandingPage({ onBack, onBackToJadwal }) {
-    // Step: 1 = Form Sebelum Unggah, 2 = Unggah Bukti, 3 = Peninjauan Admin, 4 = Putusan Keluar
-    const [step, setStep] = useState(2); // default ke step 2 sesuai gambar 1 user
-    const [jenisKonflik, setJenisKonflik] = useState('Ketidakhadiran');
-    const [kronologi, setKronologi] = useState(
-        'Mentor tidak hadir pada ruang sesi setelah ditunggu selama 15 menit.'
-    );
-    const [simulasiPutusan, setSimulasiPutusan] = useState('distribusi6040'); // 'distribusi6040' default putusan
-    const [uploadingItem, setUploadingItem] = useState({
-        nama: 'rekaman-layar-sesi.png',
-        info: 'PNG • 1,8 MB dari 2,6 MB',
-        progress: 68,
+function formatWaktu(iso) {
+    if (!iso) return '-';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso;
+    return d.toLocaleString('id-ID', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
     });
-    const [readyFiles, setReadyFiles] = useState([
-        {
-            id: 1,
-            nama: 'riwayat-panggilan.pdf',
-            tipe: 'PDF • 820 KB',
-            deskripsi: 'Riwayat waktu masuk ruang pertemuan.',
-        },
-    ]);
-    const [clarificationSent, setClarificationSent] = useState(false);
+}
 
-    const handleUploadClick = () => {
-        // Simulasi tambah file bukti baru
-        if (readyFiles.length >= 10) return;
-        const newFile = {
-            id: Date.now(),
-            nama: `tangkapan-layar-${readyFiles.length + 1}.png`,
-            tipe: 'PNG • 1,2 MB',
-            deskripsi: 'Bukti waktu dan panggilan ruang pertemuan.',
-        };
-        setReadyFiles((prev) => [...prev, newFile]);
+function formatSisaSla(seconds, overdue) {
+    if (overdue) return 'Melewati batas SLA';
+    if (seconds == null) return '-';
+    const hours = Math.floor(seconds / 3600);
+    const mins = Math.floor((seconds % 3600) / 60);
+    if (hours >= 24) {
+        return `Tersisa ${Math.floor(hours / 24)} hari ${hours % 24} jam`;
+    }
+    return `Tersisa ${hours} jam ${mins} menit`;
+}
+
+export default function AjuBandingPage({
+    disputeId: propDisputeId = null,
+    booking: propBooking = null,
+    onRefresh,
+    onBack,
+    onBackToJadwal,
+}) {
+    const session = useSession();
+    const hasToken = Boolean(tokenStore.get()) && !session?.demo;
+
+    const [activeDisputeId, setActiveDisputeId] = useState(propDisputeId ?? propBooking?.disputeId ?? null);
+    const [dispute, setDispute] = useState(null);
+    const [loading, setLoading] = useState(hasToken);
+    const [submitting, setSubmitting] = useState(false);
+    const [errorMsg, setErrorMsg] = useState('');
+    const [noticeMsg, setNoticeMsg] = useState('');
+
+    const [step, setStep] = useState(propDisputeId || propBooking?.disputeId ? 3 : 1);
+    const [jenisKonflik, setJenisKonflik] = useState('Ketidakhadiran');
+    const [kronologi, setKronologi] = useState('');
+    const [selectedFile, setSelectedFile] = useState(null);
+    const fileInputRef = useRef(null);
+
+    const [clarifyBody, setClarifyBody] = useState('');
+    const [clarifyFile, setClarifyFile] = useState(null);
+    const clarifyFileRef = useRef(null);
+
+    const loadDisputeData = useCallback(async (idToLoad) => {
+        if (!hasToken) {
+            setLoading(false);
+            return;
+        }
+        setLoading(true);
+        setErrorMsg('');
+        try {
+            let targetId = idToLoad;
+            if (!targetId && !propBooking) {
+                const listRes = await listDisputes();
+                const list = Array.isArray(listRes?.data) ? listRes.data : [];
+                targetId = list[0]?.id ?? null;
+                setActiveDisputeId(targetId);
+            }
+            if (targetId) {
+                const res = await getDispute(targetId);
+                const d = res?.dispute || null;
+                setDispute(d);
+                if (d) {
+                    setStep(d.status === 'diputus' ? 4 : 3);
+                }
+            }
+        } catch (err) {
+            setErrorMsg(err?.message || 'Gagal memuat data sengketa.');
+        } finally {
+            setLoading(false);
+        }
+    }, [hasToken, propBooking]);
+
+    useEffect(() => {
+        const nextId = propDisputeId ?? propBooking?.disputeId ?? null;
+        setActiveDisputeId(nextId);
+        loadDisputeData(nextId);
+    }, [propDisputeId, propBooking, loadDisputeData]);
+
+    const handlePickFile = (event, setter) => {
+        const file = event.target.files?.[0];
+        if (!file) return;
+        const okExt = /\.(pdf|jpe?g|png)$/i.test(file.name);
+        if (!okExt) {
+            setErrorMsg('Format bukti harus PDF, JPG, atau PNG.');
+            return;
+        }
+        if (file.size > 5 * 1024 * 1024) {
+            setErrorMsg('Ukuran berkas maksimal 5 MB.');
+            return;
+        }
+        setErrorMsg('');
+        setter(file);
     };
+
+    const handleSubmitNewDispute = async () => {
+        if (!propBooking?.id || submitting) return;
+        const desc = `[${jenisKonflik}] ${kronologi.trim()}`;
+        if (kronologi.trim().length < 10) {
+            setErrorMsg('Kronologi minimal 10 karakter.');
+            return;
+        }
+        setSubmitting(true);
+        setErrorMsg('');
+        try {
+            const res = await reportNoShow(propBooking.id, desc, selectedFile);
+            const newId = res?.dispute_id;
+            setNoticeMsg('Pengaduan & bukti terkirim ke Trust & Safety Admin.');
+            if (onRefresh) await onRefresh();
+            if (newId) {
+                setActiveDisputeId(newId);
+                await loadDisputeData(newId);
+            } else {
+                setStep(3);
+            }
+        } catch (err) {
+            setErrorMsg(err?.message || 'Gagal mengirim pengaduan sengketa.');
+        } finally {
+            setSubmitting(false);
+        }
+    };
+
+    const handleSubmitClarification = async (e) => {
+        e.preventDefault();
+        if (!activeDisputeId || submitting) return;
+        if (clarifyBody.trim().length < 5) {
+            setErrorMsg('Catatan klarifikasi minimal 5 karakter.');
+            return;
+        }
+        setSubmitting(true);
+        setErrorMsg('');
+        try {
+            await addDisputeNote(activeDisputeId, clarifyBody.trim(), clarifyFile);
+            setClarifyBody('');
+            setClarifyFile(null);
+            if (clarifyFileRef.current) clarifyFileRef.current.value = '';
+            setNoticeMsg('Klarifikasi & bukti tambahan berhasil dikirim.');
+            await loadDisputeData(activeDisputeId);
+        } catch (err) {
+            setErrorMsg(err?.message || 'Gagal mengirim klarifikasi.');
+        } finally {
+            setSubmitting(false);
+        }
+    };
+
+    const handleViewAttachment = async (noteId) => {
+        if (!activeDisputeId) return;
+        try {
+            const { blob } = await fetchDisputeAttachmentBlob(activeDisputeId, noteId, false);
+            const url = URL.createObjectURL(blob);
+            window.open(url, '_blank', 'noopener,noreferrer');
+            setTimeout(() => URL.revokeObjectURL(url), 60000);
+        } catch (err) {
+            setErrorMsg(err?.message || 'Gagal membuka berkas bukti.');
+        }
+    };
+
+    const bookingInfo = dispute?.booking || propBooking;
+    const kodeBooking = bookingInfo?.id ? `#BK-${bookingInfo.id}` : '#SENGKETA';
+
+    if (hasToken && loading) {
+        return (
+            <div className="min-h-screen bg-lightBg px-4 py-10">
+                <div className="mx-auto max-w-4xl rounded-2xl border border-accent/70 bg-white p-8 text-center text-sm text-slate-500">
+                    Memuat detail sengketa dan bukti...
+                </div>
+            </div>
+        );
+    }
+
+    if (hasToken && !dispute && !propBooking) {
+        return (
+            <div className="min-h-screen bg-lightBg px-4 py-10">
+                <div className="mx-auto max-w-3xl rounded-3xl border border-accent/70 bg-white p-8 text-center space-y-4">
+                    <h2 className="text-xl font-extrabold text-primary">Belum Ada Kasus Sengketa</h2>
+                    <p className="text-sm text-slate-500">
+                        Pengaduan atau banding sesi akan tampil di sini saat kamu melaporkan ketidakhadiran dari Jadwal Sesi.
+                    </p>
+                    <button
+                        type="button"
+                        onClick={onBackToJadwal || onBack}
+                        className="inline-flex items-center gap-2 rounded-full bg-secondary px-5 py-2.5 text-sm font-bold text-white"
+                    >
+                        <ArrowLeft size={15} /> Kembali ke Jadwal Sesi
+                    </button>
+                </div>
+            </div>
+        );
+    }
+
+    const canSubmitStep1And2 = Boolean(propBooking && !dispute);
 
     return (
         <div className="min-h-screen bg-lightBg pb-16 font-sans">
             <div className="mx-auto max-w-5xl px-4 pt-6 sm:px-6 lg:px-8">
-                {/* BAR ATAS: Tombol Kembali di kiri (selaras semua page) & Info Booking di kanan */}
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                     <button
                         type="button"
-                        onClick={onBack || onBackToJadwal}
+                        onClick={onBackToJadwal || onBack}
                         className="inline-flex items-center gap-2 rounded-full border border-secondary/40 bg-white px-4 py-2 text-xs font-bold text-secondary shadow-sm transition-all hover:bg-secondary/10"
                     >
                         <ArrowLeft size={14} />
-                        Kembali ke Ruang Tunggu
+                        Kembali ke Jadwal Sesi
                     </button>
 
                     <span className="text-xs font-bold text-slate-500">
-                        ID Sesi Bimbingan: <strong className="text-primary">#BK-2026-089</strong>
+                        ID Sesi Bimbingan: <strong className="text-primary">{kodeBooking}</strong>
                     </span>
                 </div>
 
-                {/* STEPPER HORIZONTAL (4 LANGKAH) */}
+                {errorMsg && (
+                    <div role="alert" className="mb-4 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-xs font-semibold text-red-700 flex items-center gap-2">
+                        <AlertCircle size={15} className="shrink-0" />
+                        {errorMsg}
+                    </div>
+                )}
+
+                {noticeMsg && (
+                    <div role="status" className="mb-4 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-800 flex items-center gap-2">
+                        <Check size={15} className="shrink-0" />
+                        {noticeMsg}
+                    </div>
+                )}
+
                 <nav aria-label="Progres Pengaduan" className="mb-6 rounded-2xl border border-accent/70 bg-white p-2.5 shadow-sm">
                     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                        {/* Step 1 */}
-                        <button
-                            type="button"
-                            onClick={() => setStep(1)}
-                            className={`flex items-center gap-2.5 rounded-xl p-2 text-left transition-all ${
-                                step === 1
-                                    ? 'bg-secondary text-white shadow-sm'
-                                    : step > 1
-                                    ? 'text-primary hover:bg-slate-50'
-                                    : 'text-slate-400'
-                            }`}
-                        >
-                            <span
-                                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
-                                    step > 1
-                                        ? 'bg-emerald-500 text-white'
-                                        : step === 1
-                                        ? 'bg-white text-secondary'
-                                        : 'bg-slate-100 text-slate-400'
+                        {[
+                            { num: 1, label: 'Pengaduan', sub: 'Jenis & kronologi', disabled: !canSubmitStep1And2 },
+                            { num: 2, label: 'Unggah Bukti', sub: 'Dokumen pendukung', disabled: !canSubmitStep1And2 },
+                            { num: 3, label: 'Sedang Ditinjau', sub: 'SLA & klarifikasi', disabled: !dispute },
+                            { num: 4, label: 'Putusan Keluar', sub: 'Hasil final', disabled: dispute?.status !== 'diputus' },
+                        ].map((s) => (
+                            <button
+                                key={s.num}
+                                type="button"
+                                disabled={s.disabled}
+                                onClick={() => setStep(s.num)}
+                                className={`flex items-center gap-2.5 rounded-xl p-2 text-left transition-all ${
+                                    step === s.num
+                                        ? 'bg-secondary text-white shadow-sm'
+                                        : s.disabled
+                                        ? 'text-slate-300 cursor-not-allowed'
+                                        : 'text-slate-600 hover:bg-lightBg'
                                 }`}
                             >
-                                {step > 1 ? <Check size={14} strokeWidth={3} /> : '01'}
-                            </span>
-                            <div className="min-w-0">
-                                <p className="truncate text-xs font-bold leading-tight">Sebelum Unggah</p>
-                                <p className="truncate text-[10px] opacity-80">Lengkapi pengaduan</p>
-                            </div>
-                        </button>
-
-                        {/* Step 2 */}
-                        <button
-                            type="button"
-                            onClick={() => setStep(2)}
-                            className={`flex items-center gap-2.5 rounded-xl p-2 text-left transition-all ${
-                                step === 2
-                                    ? 'bg-secondary text-white shadow-sm'
-                                    : step > 2
-                                    ? 'text-primary hover:bg-slate-50'
-                                    : 'text-slate-400'
-                            }`}
-                        >
-                            <span
-                                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
-                                    step > 2
-                                        ? 'bg-emerald-500 text-white'
-                                        : step === 2
-                                        ? 'bg-white text-secondary'
-                                        : 'bg-slate-100 text-slate-400'
-                                }`}
-                            >
-                                {step > 2 ? <Check size={14} strokeWidth={3} /> : '02'}
-                            </span>
-                            <div className="min-w-0">
-                                <p className="truncate text-xs font-bold leading-tight">Unggah Bukti</p>
-                                <p className="truncate text-[10px] opacity-80">Kirim dokumen</p>
-                            </div>
-                        </button>
-
-                        {/* Step 3 */}
-                        <button
-                            type="button"
-                            onClick={() => setStep(3)}
-                            className={`flex items-center gap-2.5 rounded-xl p-2 text-left transition-all ${
-                                step === 3
-                                    ? 'bg-secondary text-white shadow-sm'
-                                    : step > 3
-                                    ? 'text-primary hover:bg-slate-50'
-                                    : 'text-slate-400'
-                            }`}
-                        >
-                            <span
-                                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
-                                    step > 3
-                                        ? 'bg-emerald-500 text-white'
-                                        : step === 3
-                                        ? 'bg-white text-secondary'
-                                        : 'bg-slate-100 text-slate-400'
-                                }`}
-                            >
-                                {step > 3 ? <Check size={14} strokeWidth={3} /> : '03'}
-                            </span>
-                            <div className="min-w-0">
-                                <p className="truncate text-xs font-bold leading-tight">Peninjauan Admin</p>
-                                <p className="truncate text-[10px] opacity-80">Verifikasi bukti</p>
-                            </div>
-                        </button>
-
-                        {/* Step 4 */}
-                        <button
-                            type="button"
-                            onClick={() => setStep(4)}
-                            className={`flex items-center gap-2.5 rounded-xl p-2 text-left transition-all ${
-                                step === 4
-                                    ? 'bg-secondary text-white shadow-sm'
-                                    : 'text-slate-400'
-                            }`}
-                        >
-                            <span
-                                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
-                                    step === 4
-                                        ? 'bg-white text-secondary'
-                                        : 'bg-slate-100 text-slate-400'
-                                }`}
-                            >
-                                04
-                            </span>
-                            <div className="min-w-0">
-                                <p className="truncate text-xs font-bold leading-tight">Putusan Keluar</p>
-                                <p className="truncate text-[10px] opacity-80">Hasil final</p>
-                            </div>
-                        </button>
+                                <span
+                                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                                        step === s.num ? 'bg-white text-secondary' : 'bg-slate-100 text-slate-500'
+                                    }`}
+                                >
+                                    0{s.num}
+                                </span>
+                                <div className="min-w-0">
+                                    <p className="truncate text-xs font-bold leading-tight">{s.label}</p>
+                                    <p className="truncate text-[10px] opacity-80">{s.sub}</p>
+                                </div>
+                            </button>
+                        ))}
                     </div>
                 </nav>
 
-                {/* ==============================================================
-                    LANGKAH 1: SEBELUM UNGGAH (PILIH JENIS KONFLIK & KRONOLOGI)
-                   ============================================================== */}
-                {step === 1 && (
+                {step === 1 && canSubmitStep1And2 && (
                     <div className="space-y-6">
                         <div className="rounded-3xl bg-primary p-6 text-white shadow-md sm:p-8">
                             <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-800">
-                                • Langkah 1 dari 4
+                                • Langkah 1 dari 2 sebelum kirim
                             </span>
-                            <p className="mt-3 text-xs font-bold uppercase tracking-wider text-accent">
-                                Pengaduan Sesi
-                            </p>
-                            <h2 className="mt-1 text-2xl font-bold sm:text-3xl">
-                                Ceritakan Masalah Bimbinganmu
+                            <h2 className="mt-3 text-2xl font-bold sm:text-3xl">
+                                Ceritakan Masalah Sesi Bimbingan
                             </h2>
                             <p className="mt-2 text-xs text-white/80 sm:text-sm">
-                                Pilih kategori permasalahan yang terjadi dan ceritakan kronologi secara ringkas.
+                                Sesi bersama {propBooking?.mentorNama} ({propBooking?.topik}). Dana sesi akan ditahan sementara sampai Trust &amp; Safety Admin memberi putusan.
                             </p>
                         </div>
 
@@ -220,30 +320,32 @@ export default function AjuBandingPage({ onBack, onBackToJadwal }) {
                                         }`}
                                     >
                                         <p className="text-sm font-bold text-primary">{k}</p>
-                                        <p className="mt-1 text-xs text-slate-500">
-                                            {k === 'Ketidakhadiran'
-                                                ? 'Pihak terlapor tidak masuk ruang sesi.'
-                                                : k === 'Sesi Tidak Sesuai'
-                                                ? 'Materi atau waktu tidak sesuai janji.'
-                                                : 'Koneksi atau media sesi putus.'}
-                                        </p>
                                     </button>
                                 ))}
                             </div>
 
-                            <label className="mb-2 mt-5 block text-sm font-bold text-primary">Kronologi Singkat</label>
+                            <label className="mb-2 mt-5 block text-sm font-bold text-primary">
+                                Kronologi Singkat (min. 10 karakter)
+                            </label>
                             <textarea
                                 rows={4}
                                 value={kronologi}
                                 onChange={(e) => setKronologi(e.target.value)}
                                 className="w-full rounded-2xl border border-accent bg-lightBg p-3 text-sm text-slate-800 focus:border-secondary focus:outline-none"
-                                placeholder="Jelaskan kronologi kejadian secara objektif..."
+                                placeholder="Jelaskan kronologi kejadian secara objektif, misal jam hadir di ruang pertemuan dan tanggapan mentor..."
                             />
 
                             <div className="mt-6 flex justify-end">
                                 <button
                                     type="button"
-                                    onClick={() => setStep(2)}
+                                    onClick={() => {
+                                        if (kronologi.trim().length < 10) {
+                                            setErrorMsg('Tuliskan kronologi minimal 10 karakter.');
+                                            return;
+                                        }
+                                        setErrorMsg('');
+                                        setStep(2);
+                                    }}
                                     className="inline-flex items-center gap-2 rounded-full bg-secondary px-6 py-2.5 text-sm font-bold text-white shadow-sm hover:brightness-110"
                                 >
                                     Lanjut ke Unggah Bukti
@@ -254,607 +356,218 @@ export default function AjuBandingPage({ onBack, onBackToJadwal }) {
                     </div>
                 )}
 
-                {/* ==============================================================
-                    LANGKAH 2: UNGGAH BUKTI PENGADUAN (GAMBAR 1)
-                   ============================================================== */}
-                {step === 2 && (
-                    <div className="space-y-6">
-                        {/* Dark Banner */}
-                        <div className="relative rounded-3xl bg-primary p-6 text-white shadow-md sm:p-8">
-                            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                                <div className="max-w-xl">
-                                    <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-800">
-                                        • Draft tersimpan
-                                    </span>
-                                    <p className="mt-4 text-[11px] font-bold uppercase tracking-wider text-accent">
-                                        DOKUMEN PENDUKUNG
-                                    </p>
-                                    <h2 className="mt-1 text-2xl font-bold sm:text-3xl">
-                                        Unggah bukti pengaduan
-                                    </h2>
-                                    <p className="mt-2 text-xs text-white/80 sm:text-sm">
-                                        Sertakan bukti yang memperjelas kronologi. Berkas belum dikirim ke admin sampai Anda menekan tombol konfirmasi.
-                                    </p>
-                                </div>
+                {step === 2 && canSubmitStep1And2 && (
+                    <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+                        <div className="space-y-4 lg:col-span-8">
+                            <div className="rounded-3xl border border-accent/70 bg-white p-6 shadow-sm">
+                                <h3 className="text-xl font-extrabold text-primary flex items-center gap-2">
+                                    <ShieldCheck size={20} className="text-secondary" />
+                                    Unggah Bukti Pendukung (Opsional)
+                                </h3>
+                                <p className="text-xs text-slate-500 mt-1">
+                                    Format PDF, JPG, atau PNG maksimal 5 MB. Berkas dikirim ke penyimpanan privat Trust &amp; Safety Admin.
+                                </p>
 
-                                <div className="rounded-2xl border border-white/20 bg-white/10 p-4 sm:w-64">
-                                    <p className="text-[10px] font-bold uppercase tracking-wider text-accent">
-                                        PROGRES PENGADUAN
-                                    </p>
-                                    <p className="mt-1 text-xl font-extrabold text-white">2 dari 3 langkah</p>
-                                    <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/20">
-                                        <div className="h-full w-2/3 rounded-full bg-[#66D6AE]" />
+                                <input
+                                    ref={fileInputRef}
+                                    type="file"
+                                    accept=".pdf,.jpg,.jpeg,.png"
+                                    onChange={(e) => handlePickFile(e, setSelectedFile)}
+                                    className="hidden"
+                                />
+
+                                <div
+                                    onClick={() => fileInputRef.current?.click()}
+                                    className="mt-5 flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-accent bg-lightBg/50 p-7 text-center transition-all hover:border-secondary hover:bg-lightBg"
+                                >
+                                    <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-secondary text-white shadow-sm">
+                                        <UploadCloud size={24} />
                                     </div>
-                                    <p className="mt-2 text-[11px] text-white/70">
-                                        Kategori dan kronologi telah tersimpan
+                                    <p className="mt-3 text-sm font-bold text-primary">
+                                        {selectedFile ? selectedFile.name : 'Klik untuk memilih berkas bukti'}
+                                    </p>
+                                    <p className="mt-1 text-xs text-slate-400">
+                                        {selectedFile
+                                            ? `${(selectedFile.size / 1024).toFixed(0)} KB · Siap dikirim`
+                                            : 'PDF, JPG, atau PNG (maks. 5 MB)'}
                                     </p>
                                 </div>
                             </div>
                         </div>
 
-                        {/* Layout 2 Kolom Bawah */}
+                        <div className="lg:col-span-4">
+                            <div className="rounded-3xl border border-accent/70 bg-white p-6 shadow-sm space-y-4">
+                                <h3 className="text-lg font-extrabold text-primary">Ringkasan Pengaduan</h3>
+                                <dl className="divide-y divide-slate-100 text-xs">
+                                    <div className="flex justify-between py-2">
+                                        <dt className="text-slate-500">Jenis konflik</dt>
+                                        <dd className="font-bold text-primary">{jenisKonflik}</dd>
+                                    </div>
+                                    <div className="flex justify-between py-2">
+                                        <dt className="text-slate-500">Lampiran</dt>
+                                        <dd className="font-bold text-primary">{selectedFile ? '1 berkas' : 'Tanpa lampiran'}</dd>
+                                    </div>
+                                    <div className="flex justify-between py-2">
+                                        <dt className="text-slate-500">Dana ditahan</dt>
+                                        <dd className="font-bold text-secondary">{propBooking?.escrow ?? 0} Koin</dd>
+                                    </div>
+                                </dl>
+
+                                <div className="rounded-xl bg-lightBg p-3 text-xs text-slate-600 flex items-start gap-2">
+                                    <Lock size={15} className="shrink-0 text-slate-400 mt-0.5" />
+                                    <p>Setelah dikirim, laporan dikunci hingga Trust &amp; Safety Admin menerbitkan putusan (maks. 3 hari kerja).</p>
+                                </div>
+
+                                <button
+                                    type="button"
+                                    disabled={submitting}
+                                    onClick={handleSubmitNewDispute}
+                                    className="flex w-full items-center justify-center gap-2 rounded-full bg-secondary py-3 text-sm font-bold text-white shadow-md hover:brightness-110 disabled:opacity-60"
+                                >
+                                    {submitting ? 'Mengirim Pengaduan...' : 'Kirim Pengaduan ke Admin'}
+                                    <ArrowUpRight size={16} />
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                )}
+
+                {step === 3 && dispute && (
+                    <div className="space-y-6">
+                        <div className="rounded-3xl bg-primary p-6 text-white shadow-md sm:p-8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                            <div>
+                                <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-800">
+                                    • {dispute.status === 'ditinjau' ? 'Sedang ditinjau admin' : 'Menunggu tinjauan admin'}
+                                </span>
+                                <h2 className="mt-3 text-2xl font-bold sm:text-3xl">
+                                    Sengketa #{dispute.id} Dalam Proses
+                                </h2>
+                                <p className="mt-2 text-xs text-white/80 sm:text-sm">
+                                    Dana sesi tetap aman tertahan sampai Trust &amp; Safety Admin menerbitkan putusan resmi.
+                                </p>
+                            </div>
+                            <div className="rounded-2xl border border-white/20 bg-white/10 p-4 sm:w-64 shrink-0">
+                                <p className="text-[10px] font-bold uppercase tracking-wider text-accent flex items-center gap-1.5">
+                                    <Clock size={12} /> TENGGAT PENYELESAIAN · 3 HARI KERJA WIB
+                                </p>
+                                <p className="mt-1 text-sm font-bold text-white">{formatWaktu(dispute.sla_due_at)}</p>
+                                <p className="mt-1 text-[11px] text-white/75">
+                                    {formatSisaSla(dispute.sla_remaining_seconds, dispute.overdue)}
+                                </p>
+                            </div>
+                        </div>
+
                         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-                            {/* Kolom Kiri: Dokumen Pendukung */}
-                            <div className="space-y-4 lg:col-span-8">
-                                <div className="rounded-3xl border border-accent/70 bg-white p-6 shadow-sm">
-                                    <div className="flex items-center justify-between">
-                                        <div>
-                                            <p className="text-[11px] font-bold uppercase tracking-wider text-secondary">
-                                                BUKTI PENGADUAN
-                                            </p>
-                                            <h3 className="text-xl font-extrabold text-primary flex items-center gap-2">
-                                                <ShieldCheck size={20} className="text-secondary" />
-                                                Dokumen pendukung
-                                            </h3>
-                                            <p className="text-xs text-slate-500 mt-0.5">
-                                                Maksimal 10 berkas, masing-masing hingga 5 MB.
-                                            </p>
-                                        </div>
-                                        <span className="rounded-full bg-lightBg px-3 py-1 text-xs font-bold text-slate-600 border border-accent/60">
-                                            {readyFiles.length + 1} / 10 Bukti
-                                        </span>
+                            <div className="space-y-4 lg:col-span-7">
+                                <div className="rounded-3xl border border-accent/70 bg-white p-6 shadow-sm space-y-4">
+                                    <div>
+                                        <p className="text-xs font-bold uppercase tracking-wider text-secondary">Kronologi Awal</p>
+                                        <p className="mt-1 text-sm text-slate-700">{dispute.description || '-'}</p>
                                     </div>
 
-                                    {/* Upload Dropzone */}
-                                    <div
-                                        onClick={handleUploadClick}
-                                        className="mt-5 flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-accent bg-lightBg/50 p-7 text-center transition-all hover:border-secondary hover:bg-lightBg"
-                                    >
-                                        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-secondary text-white shadow-sm">
-                                            <UploadCloud size={24} />
-                                        </div>
-                                        <p className="mt-3 text-sm font-bold text-primary">
-                                            Unggah atau tarik berkas ke sini
-                                        </p>
-                                        <p className="mt-1 text-xs text-slate-400">
-                                            PDF, JPG, atau PNG · Klik untuk menambah simulasi berkas
-                                        </p>
-                                    </div>
-
-                                    {/* Uploading progress item */}
-                                    <div className="mt-4 rounded-2xl border border-accent/60 bg-[#F8FAF9] p-4">
-                                        <div className="flex items-center gap-3">
-                                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-secondary text-white">
-                                                <Video size={18} />
-                                            </div>
-                                            <div className="min-w-0 flex-1">
-                                                <div className="flex items-center justify-between">
-                                                    <p className="truncate text-xs font-bold text-primary">
-                                                        {uploadingItem.nama}
-                                                    </p>
-                                                    <span className="text-[11px] font-bold text-secondary flex items-center gap-1">
-                                                        <span className="h-1.5 w-1.5 rounded-full bg-secondary animate-pulse" />
-                                                        Mengunggah {uploadingItem.progress}%
-                                                    </span>
-                                                </div>
-                                                <p className="text-[11px] text-slate-400 mt-0.5">{uploadingItem.info}</p>
-                                                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
-                                                    <div
-                                                        className="h-full rounded-full bg-secondary transition-all"
-                                                        style={{ width: `${uploadingItem.progress}%` }}
-                                                    />
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    {/* File yang siap dikirim */}
-                                    <div className="mt-5">
-                                        <div className="flex items-center justify-between pb-2 text-xs font-bold text-slate-500 border-b border-slate-100">
-                                            <span>Siap dikirim</span>
-                                            <span className="text-emerald-600">Terverifikasi lokal</span>
-                                        </div>
-                                        <ul className="mt-2 space-y-2">
-                                            {readyFiles.map((f) => (
-                                                <li
-                                                    key={f.id}
-                                                    className="flex items-center justify-between rounded-xl border border-accent/40 bg-lightBg/50 p-3"
-                                                >
-                                                    <div className="flex items-center gap-3">
-                                                        <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-red-100 text-xs font-bold text-red-600">
-                                                            PDF
-                                                        </span>
-                                                        <div>
-                                                            <p className="text-xs font-bold text-primary">{f.nama}</p>
-                                                            <p className="text-[11px] text-slate-500">
-                                                                {f.tipe} · {f.deskripsi}
-                                                            </p>
+                                    <div className="border-t border-slate-100 pt-4">
+                                        <h3 className="text-sm font-extrabold text-primary mb-3">
+                                            Linimasa Klarifikasi &amp; Bukti ({(dispute.notes || []).length})
+                                        </h3>
+                                        {(dispute.notes || []).length === 0 ? (
+                                            <p className="text-xs text-slate-500">Belum ada klarifikasi tambahan.</p>
+                                        ) : (
+                                            <ul className="space-y-3">
+                                                {dispute.notes.map((n) => (
+                                                    <li key={n.id} className="rounded-2xl border border-slate-200 bg-[#F8FAF9] p-3.5 text-xs">
+                                                        <div className="flex items-center justify-between gap-2">
+                                                            <span className="font-bold uppercase text-secondary">
+                                                                {n.author_role} · {n.kind === 'permintaan_klarifikasi' ? 'Admin' : 'Klarifikasi'}
+                                                            </span>
+                                                            <span className="text-slate-400">{formatWaktu(n.created_at)}</span>
                                                         </div>
-                                                    </div>
-                                                    <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700 flex items-center gap-1">
-                                                        <Check size={12} strokeWidth={3} /> Siap
-                                                    </span>
-                                                </li>
-                                            ))}
-                                        </ul>
+                                                        <p className="mt-1.5 text-slate-700">{n.body}</p>
+                                                        {n.has_attachment && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleViewAttachment(n.id)}
+                                                                className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-accent bg-white px-3 py-1 text-[11px] font-bold text-primary hover:border-secondary"
+                                                            >
+                                                                <Paperclip size={12} /> {n.attachment_name || 'Lihat Bukti'}
+                                                            </button>
+                                                        )}
+                                                    </li>
+                                                ))}
+                                            </ul>
+                                        )}
                                     </div>
                                 </div>
                             </div>
 
-                            {/* Kolom Kanan: Periksa Sebelum Mengirim */}
-                            <div className="space-y-4 lg:col-span-4">
-                                <div className="rounded-3xl border border-accent/70 bg-white p-6 shadow-sm">
-                                    <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-800">
-                                        Belum dikirim
-                                    </span>
-                                    <h3 className="mt-3 text-lg font-extrabold text-primary">
-                                        Periksa sebelum mengirim
-                                    </h3>
-
-                                    <dl className="mt-4 divide-y divide-slate-100 text-xs">
-                                        <div className="flex justify-between py-2.5">
-                                            <dt className="text-slate-500">Jenis konflik</dt>
-                                            <dd className="font-bold text-primary">{jenisKonflik}</dd>
-                                        </div>
-                                        <div className="flex justify-between py-2.5">
-                                            <dt className="text-slate-500">Bukti siap</dt>
-                                            <dd className="font-bold text-primary">{readyFiles.length + 1} berkas</dd>
-                                        </div>
-                                        <div className="flex justify-between py-2.5">
-                                            <dt className="text-slate-500">Dana ditahan</dt>
-                                            <dd className="font-bold text-secondary text-sm">20 Koin</dd>
-                                        </div>
-                                    </dl>
-
-                                    <div className="mt-4 flex items-start gap-2 rounded-xl bg-lightBg p-3 text-xs text-slate-600">
-                                        <Lock size={16} className="shrink-0 text-slate-400 mt-0.5" />
-                                        <p>
-                                            Setelah dikirim, bukti tidak dapat dihapus atau diganti tanpa permintaan admin.
-                                        </p>
-                                    </div>
-
-                                    <button
-                                        type="button"
-                                        onClick={() => setStep(3)}
-                                        className="mt-6 flex w-full items-center justify-center gap-2 rounded-full bg-secondary py-3 text-sm font-bold text-white shadow-md transition-all hover:brightness-110"
-                                    >
-                                        Kirim Pengaduan ke Admin
-                                        <ArrowUpRight size={16} />
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                )}
-
-                {/* ==============================================================
-                    LANGKAH 3: PENINJAUAN ADMIN (GAMBAR 2)
-                   ============================================================== */}
-                {step === 3 && (
-                    <div className="space-y-6">
-                        {/* Dark Banner */}
-                        <div className="relative rounded-3xl bg-primary p-6 text-white shadow-md sm:p-8">
-                            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                                <div className="max-w-xl">
-                                    <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-800">
-                                        • Sedang ditinjau
-                                    </span>
-                                    <p className="mt-4 text-[11px] font-bold uppercase tracking-wider text-accent">
-                                        PENGADUAN
-                                    </p>
-                                    <h2 className="mt-1 text-2xl font-bold sm:text-3xl">
-                                        Admin sedang memeriksa bukti
-                                    </h2>
-                                    <p className="mt-2 text-xs text-white/80 sm:text-sm">
-                                        Pengaduan telah dikunci. Dana escrow tidak akan bergerak sampai putusan final diterbitkan.
-                                    </p>
-                                </div>
-
-                                <div className="rounded-2xl border border-white/20 bg-white/10 p-4 sm:w-64">
-                                    <p className="text-[10px] font-bold uppercase tracking-wider text-accent flex items-center gap-1.5">
-                                        <Clock size={12} /> BATAS SLA · 3 HARI KERJA WIB
-                                    </p>
-                                    <p className="mt-1 text-base font-bold text-white">Selasa, 23:59:59 WIB</p>
-                                    <p className="mt-1 text-[11px] text-white/70">
-                                        Estimasi tersisa 1 hari 8 jam
-                                    </p>
-                                </div>
-                            </div>
-                        </div>
-
-                        {/* Banner Permintaan Klarifikasi Admin */}
-                        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4">
-                            <div className="flex items-start gap-3">
-                                <Bell size={18} className="text-amber-700 shrink-0 mt-0.5" />
-                                <div>
-                                    <p className="text-xs font-bold text-amber-900">
-                                        Permintaan klarifikasi admin
-                                    </p>
-                                    <p className="text-xs text-amber-800 mt-0.5">
-                                        Mohon pastikan tangkapan layar menampilkan jam perangkat. Permintaan klarifikasi tidak menghentikan perhitungan SLA.
-                                    </p>
-                                </div>
-                            </div>
-                            <button
-                                type="button"
-                                onClick={() => setClarificationSent(true)}
-                                className="shrink-0 rounded-full border border-secondary bg-white px-4 py-1.5 text-xs font-bold text-secondary shadow-sm hover:bg-secondary/10"
-                            >
-                                {clarificationSent ? '✓ Klarifikasi Terkirim' : 'Tambahkan Klarifikasi'}
-                            </button>
-                        </div>
-
-                        {/* Layout 2 Kolom */}
-                        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-                            {/* Kiri: Linimasa Pemeriksaan */}
-                            <div className="space-y-4 lg:col-span-7">
-                                <div className="rounded-3xl border border-accent/70 bg-white p-6 shadow-sm">
-                                    <p className="text-[11px] font-bold uppercase tracking-wider text-secondary">
-                                        LINIMASA PEMERIKSAAN
-                                    </p>
-                                    <h3 className="text-xl font-extrabold text-primary mt-1">Linimasa</h3>
-
-                                    <div className="mt-6 space-y-4 text-xs">
-                                        {/* Item 1 */}
-                                        <div className="flex items-start gap-3.5">
-                                            <div className="flex flex-col items-center">
-                                                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500 text-white shrink-0 shadow-sm">
-                                                    <Check size={13} strokeWidth={3} />
-                                                </span>
-                                                <div className="w-0.5 h-12 bg-emerald-500 mt-1" />
-                                            </div>
-                                            <div className="flex-1 min-w-0 pt-0.5">
-                                                <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1">
-                                                    <p className="font-bold text-primary">Pengaduan diterima</p>
-                                                    <span className="text-[11px] text-slate-400">18 Mei · 20:22 WIB</span>
-                                                </div>
-                                                <p className="text-slate-500 mt-1 leading-relaxed">
-                                                    Validasi awal dan penguncian escrow berhasil.
-                                                </p>
-                                            </div>
-                                        </div>
-
-                                        {/* Item 2 */}
-                                        <div className="flex items-start gap-3.5">
-                                            <div className="flex flex-col items-center">
-                                                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500 text-white shrink-0 shadow-sm">
-                                                    <Check size={13} strokeWidth={3} />
-                                                </span>
-                                                <div className="w-0.5 h-12 bg-secondary mt-1" />
-                                            </div>
-                                            <div className="flex-1 min-w-0 pt-0.5">
-                                                <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1">
-                                                    <p className="font-bold text-primary">Bukti diverifikasi</p>
-                                                    <span className="text-[11px] text-slate-400">19 Mei · 09:14 WIB</span>
-                                                </div>
-                                                <p className="text-slate-500 mt-1 leading-relaxed">
-                                                    Dua dokumen lolos pemeriksaan integritas berkas.
-                                                </p>
-                                            </div>
-                                        </div>
-
-                                        {/* Item 3 */}
-                                        <div className="flex items-start gap-3.5">
-                                            <div className="flex flex-col items-center">
-                                                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-secondary text-white font-bold text-[10px] shrink-0 shadow-sm">
-                                                    03
-                                                </span>
-                                                <div className="w-0.5 h-12 bg-slate-200 mt-1" />
-                                            </div>
-                                            <div className="flex-1 min-w-0 pt-0.5">
-                                                <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1">
-                                                    <p className="font-bold text-secondary">Analisis petugas</p>
-                                                    <span className="text-[11px] font-semibold text-secondary">Sedang berlangsung</span>
-                                                </div>
-                                                <p className="text-slate-600 mt-1 leading-relaxed">
-                                                    SessionLog dibandingkan dengan kronologi dan bukti.
-                                                </p>
-                                            </div>
-                                        </div>
-
-                                        {/* Item 4 */}
-                                        <div className="flex items-start gap-3.5 opacity-60">
-                                            <div className="flex flex-col items-center">
-                                                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-200 text-slate-500 font-bold text-[10px] shrink-0">
-                                                    04
-                                                </span>
-                                            </div>
-                                            <div className="flex-1 min-w-0 pt-0.5">
-                                                <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1">
-                                                    <p className="font-bold text-slate-700">Putusan final</p>
-                                                    <span className="text-[11px] text-slate-400">Belum dimulai</span>
-                                                </div>
-                                                <p className="text-slate-500 mt-1 leading-relaxed">
-                                                    Hasil keputusan dan distribusi escrow.
-                                                </p>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-
-                            {/* Kanan: SessionLog & Bukti Terkunci */}
-                            <div className="space-y-4 lg:col-span-5">
-                                <div className="rounded-3xl border border-accent/70 bg-white p-6 shadow-sm">
-                                    <p className="text-[10px] font-bold uppercase tracking-wider text-secondary">
-                                        SESSIONLOG
-                                    </p>
-                                    <h4 className="text-sm font-bold text-primary flex items-center gap-1.5 mt-0.5">
-                                        <Clock size={14} className="text-secondary" />
-                                        Rekaman Sistem
-                                    </h4>
-
-                                    <dl className="mt-3 divide-y divide-slate-100 text-xs">
-                                        <div className="flex justify-between py-2">
-                                            <dt className="text-slate-500">Check-in pelapor</dt>
-                                            <dd className="font-bold text-emerald-600">19:01 · Hadir</dd>
-                                        </div>
-                                        <div className="flex justify-between py-2">
-                                            <dt className="text-slate-500">Check-in terlapor</dt>
-                                            <dd className="font-bold text-red-500">Tidak ditemukan</dd>
-                                        </div>
-                                        <div className="flex justify-between py-2">
-                                            <dt className="text-slate-500">Status OTP</dt>
-                                            <dd className="font-semibold text-slate-600">Dinonaktifkan</dd>
-                                        </div>
-                                    </dl>
-
-                                    <div className="mt-4 rounded-xl border border-accent/40 bg-lightBg p-3.5">
-                                        <div className="flex items-center gap-2">
-                                            <ShieldCheck size={16} className="text-secondary" />
-                                            <span className="text-xs font-bold text-primary">BUKTI TERKUNCI</span>
-                                        </div>
-                                        <p className="text-xs font-semibold text-slate-700 mt-1">2 dokumen diterima</p>
-                                        <p className="text-[11px] text-slate-400 mt-0.5">
-                                            Hash dan waktu unggah telah dicatat pada AuditLog.
-                                        </p>
-                                    </div>
-
-                                    {/* Tombol Simulasikan Putusan Admin */}
-                                    <button
-                                        type="button"
-                                        onClick={() => setStep(4)}
-                                        className="mt-6 flex w-full items-center justify-center gap-2 rounded-full bg-secondary py-3 text-sm font-bold text-white shadow-md transition-all hover:brightness-110"
-                                    >
-                                        Simulasikan Putusan Admin
-                                        <ArrowUpRight size={16} />
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                )}
-
-                {/* ==============================================================
-                    LANGKAH 4: PUTUSAN KELUAR (GAMBAR 3, 4, 5)
-                   ============================================================== */}
-                {step === 4 && (
-                    <div className="space-y-6">
-                        {/* Dark Banner */}
-                        <div className="relative rounded-3xl bg-primary p-6 text-white shadow-md sm:p-8">
-                            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                                <div className="max-w-xl">
-                                    <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800">
-                                        • Putusan diterbitkan
-                                    </span>
-                                    <p className="mt-4 text-[11px] font-bold uppercase tracking-wider text-accent">
-                                        KEPUTUSAN FINAL
-                                    </p>
-                                    <h2 className="mt-1 text-2xl font-bold sm:text-3xl">
-                                        Aju Banding telah selesai
-                                    </h2>
-                                    <p className="mt-2 text-xs text-white/80 sm:text-sm">
-                                        Putusan tercatat permanen dalam AuditLog dan distribusi escrow diproses otomatis.
-                                    </p>
-                                </div>
-
-                                <div className="rounded-2xl border border-white/20 bg-white/10 p-4 sm:w-64">
-                                    <p className="text-[10px] font-bold uppercase tracking-wider text-accent flex items-center gap-1.5">
-                                        <ShieldCheck size={14} className="text-[#66D6AE]" />
-                                        DITETAPKAN OLEH
-                                    </p>
-                                    <p className="mt-1 text-base font-bold text-white">Admin Aju Banding</p>
-                                    <p className="mt-1 text-[11px] text-white/70">
-                                        20 Mei 2026 · 14:32 WIB
-                                    </p>
-                                </div>
-                            </div>
-                        </div>
-
-                        {/* Layout 2 Kolom Putusan */}
-                        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-                            {/* Kiri: Hasil Putusan */}
-                            <div className="space-y-4 lg:col-span-7">
-                                <div className="rounded-3xl border border-accent/70 bg-white p-6 shadow-sm">
-                                    {/* Hasil 1: Refund 100% (Gambar 3) */}
-                                    {simulasiPutusan === 'refund100' && (
-                                        <>
-                                            <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800">
-                                                ✓ Pengaduan diterima
-                                            </span>
-                                            <p className="mt-3 text-[11px] font-bold uppercase tracking-wider text-secondary">
-                                                REFUND PENUH
-                                            </p>
-                                            <h3 className="text-2xl font-extrabold text-primary">
-                                                Refund 100% kepada pelapor
-                                            </h3>
-
-                                            <div className="mt-5 grid grid-cols-2 gap-3">
-                                                <div className="rounded-2xl border border-accent/60 bg-lightBg p-4">
-                                                    <div className="flex items-center justify-between text-xs text-slate-500">
-                                                        <span>Pelapor</span>
-                                                        <span className="font-bold text-emerald-600">100%</span>
-                                                    </div>
-                                                    <p className="mt-1 text-2xl font-extrabold text-primary">20 Koin</p>
-                                                </div>
-                                                <div className="rounded-2xl border border-accent/60 bg-lightBg p-4">
-                                                    <div className="flex items-center justify-between text-xs text-slate-500">
-                                                        <span>Pihak terlapor</span>
-                                                        <span className="font-bold text-slate-400">0%</span>
-                                                    </div>
-                                                    <p className="mt-1 text-2xl font-extrabold text-slate-400">0 Koin</p>
-                                                </div>
-                                            </div>
-
-                                            <div className="mt-5 rounded-2xl border border-accent/60 bg-[#F8FAF9] p-4 text-xs text-slate-700">
-                                                <p className="font-bold text-primary flex items-center gap-1.5">
-                                                    <ShieldCheck size={16} className="text-secondary" />
-                                                    Dasar pertimbangan admin
-                                                </p>
-                                                <p className="mt-1 text-slate-600 leading-relaxed">
-                                                    Bukti waktu dan SessionLog menunjukkan pihak terlapor tidak hadir hingga batas toleransi berakhir.
-                                                </p>
-                                            </div>
-                                        </>
-                                    )}
-
-                                    {/* Hasil 2: Distribusi 60/40 (Gambar 5) */}
-                                    {simulasiPutusan === 'distribusi6040' && (
-                                        <>
-                                            <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800">
-                                                ✓ Pengaduan diterima sebagian
-                                            </span>
-                                            <p className="mt-3 text-[11px] font-bold uppercase tracking-wider text-secondary">
-                                                DISTRIBUSI PROPORSIONAL
-                                            </p>
-                                            <h3 className="text-2xl font-extrabold text-primary">
-                                                Escrow dibagi secara proporsional
-                                            </h3>
-
-                                            <div className="mt-5 grid grid-cols-2 gap-3">
-                                                <div className="rounded-2xl border border-accent/60 bg-lightBg p-4">
-                                                    <div className="flex items-center justify-between text-xs text-slate-500">
-                                                        <span>Pelapor</span>
-                                                        <span className="font-bold text-secondary">60%</span>
-                                                    </div>
-                                                    <p className="mt-1 text-2xl font-extrabold text-primary">12 Koin</p>
-                                                </div>
-                                                <div className="rounded-2xl border border-accent/60 bg-lightBg p-4">
-                                                    <div className="flex items-center justify-between text-xs text-slate-500">
-                                                        <span>Pihak terlapor</span>
-                                                        <span className="font-bold text-secondary">40%</span>
-                                                    </div>
-                                                    <p className="mt-1 text-2xl font-extrabold text-primary">8 Koin</p>
-                                                </div>
-                                            </div>
-
-                                            <div className="mt-5 rounded-2xl border border-accent/60 bg-[#F8FAF9] p-4 text-xs text-slate-700">
-                                                <p className="font-bold text-primary flex items-center gap-1.5">
-                                                    <ShieldCheck size={16} className="text-secondary" />
-                                                    Dasar pertimbangan admin
-                                                </p>
-                                                <p className="mt-1 text-slate-600 leading-relaxed">
-                                                    Kedua pihak terbukti hadir, namun sesi terhenti akibat kendala teknis bersama setelah sebagian materi tersampaikan.
-                                                </p>
-                                            </div>
-                                        </>
-                                    )}
-
-                                    {/* Hasil 3: Pengaduan Ditolak (Gambar 4) */}
-                                    {simulasiPutusan === 'tolak' && (
-                                        <>
-                                            <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-700">
-                                                ✓ Bukti tidak mencukupi
-                                            </span>
-                                            <p className="mt-3 text-[11px] font-bold uppercase tracking-wider text-red-500">
-                                                PENGADUAN DITOLAK
-                                            </p>
-                                            <h3 className="text-2xl font-extrabold text-primary">
-                                                Pembayaran sesi tetap diteruskan
-                                            </h3>
-
-                                            <div className="mt-5 grid grid-cols-2 gap-3">
-                                                <div className="rounded-2xl border border-accent/60 bg-lightBg p-4">
-                                                    <div className="flex items-center justify-between text-xs text-slate-500">
-                                                        <span>Pelapor</span>
-                                                        <span className="font-bold text-slate-400">0%</span>
-                                                    </div>
-                                                    <p className="mt-1 text-2xl font-extrabold text-slate-400">0 Koin</p>
-                                                </div>
-                                                <div className="rounded-2xl border border-accent/60 bg-lightBg p-4">
-                                                    <div className="flex items-center justify-between text-xs text-slate-500">
-                                                        <span>Pihak terlapor</span>
-                                                        <span className="font-bold text-secondary">80%</span>
-                                                    </div>
-                                                    <p className="mt-1 text-2xl font-extrabold text-primary">16 Koin</p>
-                                                </div>
-                                            </div>
-
-                                            <div className="mt-5 rounded-2xl border border-accent/60 bg-[#F8FAF9] p-4 text-xs text-slate-700">
-                                                <p className="font-bold text-primary flex items-center gap-1.5">
-                                                    <ShieldCheck size={16} className="text-secondary" />
-                                                    Dasar pertimbangan admin
-                                                </p>
-                                                <p className="mt-1 text-slate-600 leading-relaxed">
-                                                    SessionLog membuktikan sesi berjalan dan OTP valid. Bukti yang diajukan tidak menunjukkan pelanggaran layanan.
-                                                </p>
-                                            </div>
-                                        </>
-                                    )}
-                                </div>
-                            </div>
-
-                            {/* Kanan: Tindak Lanjut Otomatis */}
-                            <div className="space-y-4 lg:col-span-5">
-                                <div className="rounded-3xl border border-accent/70 bg-white p-6 shadow-sm">
-                                    <p className="text-[11px] font-bold uppercase tracking-wider text-secondary">
-                                        TINDAK LANJUT OTOMATIS
-                                    </p>
-                                    <h3 className="text-lg font-extrabold text-primary mt-1">
-                                        Apa yang terjadi selanjutnya?
-                                    </h3>
-                                    <p className="text-xs text-slate-500 mt-1">
-                                        {simulasiPutusan === 'refund100'
-                                            ? 'Dana escrow dikembalikan ke sumber pembayaran dan pelanggaran kehadiran dicatat.'
-                                            : simulasiPutusan === 'distribusi6040'
-                                            ? 'Dana dibagi berdasarkan durasi layanan terverifikasi tanpa pencatatan pelanggaran.'
-                                            : 'Escrow dicairkan setelah komisi platform dan pengaduan ditutup tanpa sanksi.'}
+                            <div className="lg:col-span-5">
+                                <form onSubmit={handleSubmitClarification} className="rounded-3xl border border-accent/70 bg-white p-6 shadow-sm space-y-4">
+                                    <h3 className="text-lg font-extrabold text-primary">Kirim Klarifikasi / Bukti</h3>
+                                    <p className="text-xs text-slate-500">
+                                        Baik Mentee maupun Mentor dapat mengirim penjelasan atau berkas bukti tambahan (tidak menghentikan hitungan SLA).
                                     </p>
 
-                                    <dl className="mt-5 divide-y divide-slate-100 text-xs">
-                                        <div className="flex justify-between py-2.5">
-                                            <dt className="text-slate-500 flex items-center gap-1.5">
-                                                <Clock size={14} className="text-secondary" /> Distribusi escrow
-                                            </dt>
-                                            <dd className="font-bold text-primary">Diproses</dd>
-                                        </div>
-                                        <div className="flex justify-between py-2.5">
-                                            <dt className="text-slate-500 flex items-center gap-1.5">
-                                                <Bell size={14} className="text-secondary" /> Notifikasi pihak terkait
-                                            </dt>
-                                            <dd className="font-bold text-primary">Terkirim</dd>
-                                        </div>
-                                        <div className="flex justify-between py-2.5">
-                                            <dt className="text-slate-500 flex items-center gap-1.5">
-                                                <Lock size={14} className="text-secondary" /> AuditLog keputusan
-                                            </dt>
-                                            <dd className="font-bold text-primary">Terkunci</dd>
-                                        </div>
-                                    </dl>
+                                    <textarea
+                                        rows={4}
+                                        value={clarifyBody}
+                                        onChange={(e) => setClarifyBody(e.target.value)}
+                                        placeholder="Tulis klarifikasi (minimal 5 karakter)..."
+                                        className="w-full rounded-2xl border border-accent bg-lightBg p-3 text-xs text-primary focus:border-secondary focus:outline-none"
+                                    />
 
-                                    {/* Tombol Kembali ke Jadwal (di kiri, selaras dengan semua tombol kembali) */}
-                                    <div className="mt-6">
+                                    <div>
+                                        <input
+                                            ref={clarifyFileRef}
+                                            type="file"
+                                            accept=".pdf,.jpg,.jpeg,.png"
+                                            onChange={(e) => handlePickFile(e, setClarifyFile)}
+                                            className="hidden"
+                                        />
                                         <button
                                             type="button"
-                                            onClick={onBackToJadwal || onBack}
-                                            className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-secondary/50 bg-white py-2.5 text-xs font-bold text-secondary shadow-sm transition-all hover:bg-secondary/10"
+                                            onClick={() => clarifyFileRef.current?.click()}
+                                            className="inline-flex items-center gap-2 rounded-full border border-accent bg-lightBg px-4 py-2 text-xs font-bold text-primary hover:border-secondary"
                                         >
-                                            <ArrowLeft size={14} />
-                                            Kembali ke Jadwal
+                                            <FileText size={14} />
+                                            {clarifyFile ? clarifyFile.name : 'Lampirkan Bukti (Opsional, PDF/JPG/PNG)'}
                                         </button>
                                     </div>
-                                </div>
+
+                                    <button
+                                        type="submit"
+                                        disabled={submitting}
+                                        className="flex w-full items-center justify-center gap-2 rounded-full bg-secondary py-2.5 text-sm font-bold text-white shadow-sm hover:brightness-110 disabled:opacity-60"
+                                    >
+                                        <Send size={15} /> {submitting ? 'Mengirim...' : 'Kirim Klarifikasi'}
+                                    </button>
+                                </form>
                             </div>
+                        </div>
+                    </div>
+                )}
+
+                {step === 4 && dispute && (
+                    <div className="rounded-3xl border border-accent/70 bg-white p-6 sm:p-8 shadow-sm space-y-5">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800">
+                                    • Putusan Final Diterbitkan
+                                </span>
+                                <h2 className="mt-2 text-2xl font-extrabold text-primary">
+                                    {dispute.resolution === 'refund_penuh'
+                                        ? 'Refund Penuh 100% ke Mentee'
+                                        : dispute.resolution === 'distribusi'
+                                        ? `Pembagian Dana Sesi (${dispute.mentee_percent}% Mentee / ${100 - (dispute.mentee_percent ?? 0)}% Mentor)`
+                                        : 'Laporan Ditolak (Dana Diteruskan ke Mentor)'}
+                                </h2>
+                            </div>
+                            <span className="text-xs text-slate-500">Diputus: {formatWaktu(dispute.resolved_at)}</span>
+                        </div>
+
+                        <div className="rounded-2xl border border-accent/60 bg-lightBg p-4 text-sm text-slate-700">
+                            <p className="font-bold text-primary flex items-center gap-1.5 text-xs uppercase">
+                                <ShieldCheck size={15} className="text-secondary" /> Dasar Pertimbangan Trust &amp; Safety Admin
+                            </p>
+                            <p className="mt-1.5">{dispute.resolution_note || '-'}</p>
                         </div>
                     </div>
                 )}
@@ -862,4 +575,3 @@ export default function AjuBandingPage({ onBack, onBackToJadwal }) {
         </div>
     );
 }
-

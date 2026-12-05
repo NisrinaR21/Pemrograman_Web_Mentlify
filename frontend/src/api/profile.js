@@ -1,11 +1,19 @@
 import { api } from './client.js';
 
+let topicsPromise = null;
+
 export function getMe() {
   return api('/api/me');
 }
 
 export function listTopics() {
-  return api('/api/topics', { auth: false });
+  if (!topicsPromise) {
+    topicsPromise = api('/api/topics', { auth: false }).catch((err) => {
+      topicsPromise = null;
+      throw err;
+    });
+  }
+  return topicsPromise;
 }
 
 export function syncMyTopics(topicIds) {

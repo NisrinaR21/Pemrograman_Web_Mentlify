@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class Topup extends Model
 {
-    // Hanya dibuat dan diubah oleh server.
+
     protected $guarded = [];
 
     protected function casts(): array

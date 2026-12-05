@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { Target } from 'lucide-react';
 import SessionCardList from '../components/Page04-JadwalSesi/SessionCardList.jsx';
 import KetersediaanJadwal from '../components/Page04-JadwalSesi/KetersediaanJadwal.jsx';
+import JadwalLuangMentee from '../components/Page04-JadwalSesi/JadwalLuangMentee.jsx';
+import BlokirTanggalMentor from '../components/Page04-JadwalSesi/BlokirTanggalMentor.jsx';
 import RuangInteraksi from '../components/Page04-JadwalSesi/RuangInteraksi.jsx';
 import AjuBandingPage from '../components/Page04-JadwalSesi/AjuBandingPage.jsx';
 import ModalJadwal from '../components/Page04-JadwalSesi/ModalJadwal.jsx';
@@ -14,9 +16,10 @@ export default function JadwalSesiPage({ userRole = 'mentee' }) {
     const isBackend = Boolean(tokenStore.get());
     const database = useDb();
     const [activeView, setActiveView] = useState('daftar-jadwal');
-    const [ruangInteraksiView, setRuangInteraksiView] = useState('ruang-tunggu'); // 'ruang-tunggu' | 'obrolan'
-    // Modal membawa sesi yang sedang dipilih: { jenis: 'batalkan' | 'tolak' | 'konfirmasi', sessionId }
+    const [ruangInteraksiView, setRuangInteraksiView] = useState('ruang-tunggu');
     const [modalAktif, setModalAktif] = useState(null);
+    const [disputeContext, setDisputeContext] = useState(null);
+    const [chatBookingContext, setChatBookingContext] = useState(null);
     const [meetLink, setMeetLink] = useState('');
     const [toast, setToast] = useState('');
     const [serverBookings, setServerBookings] = useState(isBackend ? [] : null);
@@ -28,7 +31,6 @@ export default function JadwalSesiPage({ userRole = 'mentee' }) {
             const raw = Array.isArray(res?.data) ? res.data : [];
             setServerBookings(raw.map(mapApiBookingToSession));
         } catch {
-            // Biarkan daftar aman jika jaringan sementara bermasalah
         }
     }, [role]);
 
@@ -42,15 +44,19 @@ export default function JadwalSesiPage({ userRole = 'mentee' }) {
         return () => clearInterval(timer);
     }, [isBackend, refreshBookings]);
 
-    // toast otomatis hilang
     useEffect(() => {
         if (!toast) return undefined;
         const t = setTimeout(() => setToast(''), 3200);
         return () => clearTimeout(t);
     }, [toast]);
 
+    const activePool = isBackend ? serverBookings || [] : database.sessions;
+    const sesiModal = modalAktif ? activePool.find((x) => x.id === modalAktif.sessionId) : null;
+
     const bukaModal = (jenis, sessionId) => {
         if (jenis === 'banding') {
+            const booking = activePool.find((x) => x.id === sessionId) || null;
+            setDisputeContext({ disputeId: booking?.disputeId ?? null, booking });
             setActiveView('aju-banding');
             return;
         }
@@ -58,18 +64,21 @@ export default function JadwalSesiPage({ userRole = 'mentee' }) {
     };
     const tutupModal = () => setModalAktif(null);
 
-    const handleNavigateRuangInteraksi = (targetView, link) => {
+    const handleOpenDispute = (disputeId, bookingId) => {
+        const booking = activePool.find((x) => x.id === bookingId) || null;
+        setDisputeContext({ disputeId: disputeId ?? booking?.disputeId ?? null, booking });
+        setActiveView('aju-banding');
+    };
+
+    const handleNavigateRuangInteraksi = (targetView, link, bookingObj = null) => {
         setRuangInteraksiView(targetView);
         setMeetLink(link || '');
+        setChatBookingContext(bookingObj);
         setActiveView('ruang-interaksi');
     };
 
-    const activePool = isBackend ? serverBookings || [] : database.sessions;
-    const sesiModal = modalAktif ? activePool.find((x) => x.id === modalAktif.sessionId) : null;
-
     return (
         <div className="min-h-screen bg-lightBg flex flex-col relative font-sans">
-            {/* AREA RENDER KOMPONEN UTAMA */}
             <div className="flex-1 w-full">
                 {activeView === 'daftar-jadwal' && (
                     <SessionCardList
@@ -77,18 +86,36 @@ export default function JadwalSesiPage({ userRole = 'mentee' }) {
                         serverSessions={serverBookings}
                         onRefresh={refreshBookings}
                         onOpenModal={bukaModal}
+                        onOpenDispute={handleOpenDispute}
                         onOpenKetersediaan={() => setActiveView('ketersediaan')}
+                        onOpenBlokirTanggal={() => setActiveView('blokir-tanggal')}
                         onNavigateRuangInteraksi={handleNavigateRuangInteraksi}
                         onToast={setToast}
                     />
                 )}
                 {activeView === 'ketersediaan' && (
-                    <KetersediaanJadwal onBack={() => setActiveView('daftar-jadwal')} />
+                    role === 'mentor'
+                        ? <KetersediaanJadwal onBack={() => setActiveView('daftar-jadwal')} />
+                        : <JadwalLuangMentee onBack={() => setActiveView('daftar-jadwal')} />
+                )}
+                {role === 'mentor' && activeView === 'blokir-tanggal' && (
+                    <BlokirTanggalMentor
+                        serverSessions={serverBookings || []}
+                        onBack={() => setActiveView('daftar-jadwal')}
+                        onOpenBookedList={() => setActiveView('daftar-jadwal')}
+                    />
                 )}
                 {activeView === 'ruang-interaksi' && (
                     <RuangInteraksi
+                        role={role}
+                        initialBooking={chatBookingContext}
+                        serverSessions={activePool}
                         onOpenModal={bukaModal}
-                        onOpenAjuBanding={() => setActiveView('aju-banding')}
+                        onOpenAjuBanding={(bookingObj = null) => {
+                            const target = bookingObj || chatBookingContext;
+                            setDisputeContext(target ? { disputeId: target.disputeId ?? null, booking: target } : null);
+                            setActiveView('aju-banding');
+                        }}
                         initialView={ruangInteraksiView}
                         meetLink={meetLink}
                         onBackToJadwal={() => setActiveView('daftar-jadwal')}
@@ -96,13 +123,15 @@ export default function JadwalSesiPage({ userRole = 'mentee' }) {
                 )}
                 {activeView === 'aju-banding' && (
                     <AjuBandingPage
-                        onBack={() => setActiveView('ruang-interaksi')}
+                        disputeId={disputeContext?.disputeId ?? null}
+                        booking={disputeContext?.booking ?? null}
+                        onRefresh={refreshBookings}
+                        onBack={() => setActiveView('daftar-jadwal')}
                         onBackToJadwal={() => setActiveView('daftar-jadwal')}
                     />
                 )}
             </div>
 
-            {/* OVERLAY MODAL JADWAL (Batalkan / Tolak / Konfirmasi) */}
             {modalAktif && sesiModal && (
                 <ModalJadwal
                     modalAktif={modalAktif.jenis}

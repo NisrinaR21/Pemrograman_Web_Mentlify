@@ -28,11 +28,6 @@ import {
 } from '../../store/db.js';
 import { checkinBooking, reportNoShow } from '../../api/booking.js';
 
-/* ============================================================
-   MODEL TAMPILAN
-   Data sesi dapat dibaca dari backend Laravel (via props serverSessions)
-   atau fallback ke database lokal (src/store/db.js).
-   ============================================================ */
 const AKTIF_SET = ['menunggu', 'dikonfirmasi', 'berlangsung'];
 const RIWAYAT_SET = ['selesai', 'ditolak', 'dibatalkan', 'kedaluwarsa', 'sengketa', 'refund_sengketa'];
 
@@ -166,9 +161,6 @@ const cocokFilter = (filter, status) => {
     return status === filter;
 };
 
-/* ============================================================
-   KOMPONEN KECIL
-   ============================================================ */
 function Avatar({ online }) {
     return (
         <div className="relative shrink-0">
@@ -221,9 +213,6 @@ function InfoBox({ icon: Icon, title, value, muted }) {
     );
 }
 
-/* ============================================================
-   AKSI DI SISI KANAN KARTU
-   ============================================================ */
 const BTN_OUTLINE_RED =
     'rounded-full border border-red-400 px-5 py-2 text-sm font-bold text-red-500 transition-all hover:bg-red-50';
 const BTN_SOLID =
@@ -256,19 +245,19 @@ function TautanPertemuan({ link, locked }) {
     );
 }
 
-function AksiRuang({ onNavigateRuangInteraksi, meetLink }) {
+function AksiRuang({ onNavigateRuangInteraksi, meetLink, booking }) {
     return (
         <div className="flex flex-wrap justify-end gap-2">
             <button
                 type="button"
-                onClick={() => onNavigateRuangInteraksi && onNavigateRuangInteraksi('obrolan', meetLink)}
+                onClick={() => onNavigateRuangInteraksi && onNavigateRuangInteraksi('obrolan', meetLink, booking)}
                 className={BTN_LINE}
             >
                 Buka Obrolan
             </button>
             <button
                 type="button"
-                onClick={() => onNavigateRuangInteraksi && onNavigateRuangInteraksi('ruang-tunggu', meetLink)}
+                onClick={() => onNavigateRuangInteraksi && onNavigateRuangInteraksi('ruang-tunggu', meetLink, booking)}
                 className={BTN_SOLID}
             >
                 Ruang Tunggu Video
@@ -299,7 +288,7 @@ function ActionsMenteeMenunggu({ data, onCancel, onToast }) {
         <div className="flex h-full flex-col items-end justify-end gap-3">
             <p className="flex items-center gap-2 text-sm text-primary/70">
                 <Coins size={16} />
-                Koin tertahan (Escrow):{' '}
+                Koin ditahan sementara:{' '}
                 <span className="font-bold text-[#F9A03F]">{data.escrow} Koin</span>
             </p>
             <p className={`flex items-center gap-2 text-xs ${data.deadlineUrgent ? 'font-bold text-red-500' : 'text-primary/60'}`}>
@@ -343,7 +332,7 @@ function ActionsMenteeMenunggu({ data, onCancel, onToast }) {
     );
 }
 
-function ActionsMenteeDikonfirmasi({ data, now, onNavigateRuangInteraksi, onToast, onCancel, onRefresh }) {
+function ActionsMenteeDikonfirmasi({ data, now, onNavigateRuangInteraksi, onToast, onCancel, onRefresh, onOpenBanding }) {
     const [otp, setOtp] = useState('');
     const [reporting, setReporting] = useState(false);
     const raw = data.raw;
@@ -365,7 +354,11 @@ function ActionsMenteeDikonfirmasi({ data, now, onNavigateRuangInteraksi, onToas
     const handleReportNoShow = async () => {
         if (!isBackend) {
             db.reportNoShow(raw.id);
-            onToast && onToast('Laporan terkirim. Tim kami akan memeriksa dan menahan escrow.');
+            onToast && onToast('Laporan terkirim. Tim kami akan memeriksa dan menahan dana sesi.');
+            return;
+        }
+        if (onOpenBanding) {
+            onOpenBanding(raw.id);
             return;
         }
         if (reporting) return;
@@ -373,7 +366,7 @@ function ActionsMenteeDikonfirmasi({ data, now, onNavigateRuangInteraksi, onToas
         try {
             await reportNoShow(raw.id, 'Mentor tidak hadir ke ruang sesi sesuai jadwal.');
             if (onRefresh) await onRefresh();
-            onToast && onToast('Laporan tidak hadir terkirim. Escrow ditahan untuk pemeriksaan.');
+            onToast && onToast('Laporan tidak hadir terkirim. Dana sesi ditahan sementara untuk pemeriksaan.');
         } catch (err) {
             onToast && onToast(err?.message || 'Gagal mengirim laporan ketidakhadiran.');
         } finally {
@@ -388,7 +381,7 @@ function ActionsMenteeDikonfirmasi({ data, now, onNavigateRuangInteraksi, onToas
                 {data.startsIn}
             </p>
             <TautanPertemuan link={data.meetLink} />
-            <AksiRuang onNavigateRuangInteraksi={onNavigateRuangInteraksi} meetLink={data.meetLink} />
+            <AksiRuang onNavigateRuangInteraksi={onNavigateRuangInteraksi} meetLink={data.meetLink} booking={raw} />
 
             {isBackend ? (
                 <div className="w-full rounded-xl border border-accent/70 bg-lightBg p-3">
@@ -476,7 +469,32 @@ function ActionsMenteeDikonfirmasi({ data, now, onNavigateRuangInteraksi, onToas
     );
 }
 
-function ActionsMenteeRiwayat({ data, onGoReview }) {
+function ActionsMenteeRiwayat({ data, onGoReview, onOpenDispute }) {
+    if (data.status === 'sengketa' || data.status === 'refund_sengketa') {
+        const selesaiRefund = data.status === 'refund_sengketa';
+        return (
+            <div className="flex h-full flex-col items-end justify-center gap-2">
+                <div className="w-full rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-left">
+                    <p className="text-xs font-bold uppercase tracking-wider text-amber-800">
+                        {selesaiRefund ? 'Putusan Sengketa' : 'Sengketa Aktif'}
+                    </p>
+                    <p className="mt-1 text-sm font-bold text-primary">
+                        {selesaiRefund ? `Refund ${data.refund ?? 0} Koin` : 'Dana sesi sedang ditahan untuk pemeriksaan'}
+                    </p>
+                    {data.raw?.disputeId && onOpenDispute && (
+                        <button
+                            type="button"
+                            onClick={() => onOpenDispute(data.raw.disputeId, data.id)}
+                            className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-secondary px-4 py-1.5 text-xs font-bold text-white shadow-sm hover:brightness-110"
+                        >
+                            {selesaiRefund ? 'Lihat Putusan Admin' : 'Kirim Bukti / Lihat Status'}
+                            <ArrowUpRight size={14} />
+                        </button>
+                    )}
+                </div>
+            </div>
+        );
+    }
     if (data.status === 'selesai') {
         return (
             <div className="flex h-full flex-col items-end justify-center gap-2">
@@ -583,7 +601,7 @@ function ActionsMentorDikonfirmasi({ data, now, onCancel, onNavigateRuangInterak
             </p>
             <p className="text-xs text-primary/50">{data.checkInInfo}</p>
             <TautanPertemuan link={data.meetLink} locked />
-            <AksiRuang onNavigateRuangInteraksi={onNavigateRuangInteraksi} meetLink={data.meetLink} />
+            <AksiRuang onNavigateRuangInteraksi={onNavigateRuangInteraksi} meetLink={data.meetLink} booking={raw} />
 
             {isBackend && (
                 data.status === 'berlangsung' ? (
@@ -634,7 +652,32 @@ function ActionsMentorDikonfirmasi({ data, now, onCancel, onNavigateRuangInterak
     );
 }
 
-function ActionsMentorRiwayat({ data }) {
+function ActionsMentorRiwayat({ data, onOpenDispute }) {
+    if (data.status === 'sengketa' || data.status === 'refund_sengketa') {
+        const selesaiRefund = data.status === 'refund_sengketa';
+        return (
+            <div className="flex h-full flex-col items-end justify-center gap-2">
+                <div className="w-full rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-left">
+                    <p className="text-xs font-bold uppercase tracking-wider text-amber-800">
+                        {selesaiRefund ? 'Sengketa Diputus' : 'Sengketa Sesi'}
+                    </p>
+                    <p className="mt-1 text-sm font-bold text-primary">
+                        {selesaiRefund ? 'Sengketa diselesaikan oleh Trust & Safety Admin' : 'Mentee mengajukan laporan sesi'}
+                    </p>
+                    {data.raw?.disputeId && onOpenDispute && (
+                        <button
+                            type="button"
+                            onClick={() => onOpenDispute(data.raw.disputeId, data.id)}
+                            className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-secondary px-4 py-1.5 text-xs font-bold text-white shadow-sm hover:brightness-110"
+                        >
+                            {selesaiRefund ? 'Lihat Putusan' : 'Beri Klarifikasi & Bukti'}
+                            <ArrowUpRight size={14} />
+                        </button>
+                    )}
+                </div>
+            </div>
+        );
+    }
     if (data.status === 'selesai') {
         return (
             <div className="flex h-full items-center justify-end gap-3">
@@ -643,7 +686,7 @@ function ActionsMentorRiwayat({ data }) {
                 </span>
                 <div className="text-sm">
                     <p className="font-medium text-primary/80">Sesi selesai</p>
-                    <p className="text-primary/50">Pendapatan sesi masuk ke saldo redeemable</p>
+                    <p className="text-primary/50">Pendapatan sesi masuk ke saldo yang bisa dicairkan</p>
                 </div>
             </div>
         );
@@ -669,10 +712,7 @@ function ActionsMentorRiwayat({ data }) {
     );
 }
 
-/* ============================================================
-   KARTU SESI
-   ============================================================ */
-function SessionCard({ role, data, now, onOpenModal, onNavigateRuangInteraksi, onToast, onGoReview, onRefresh }) {
+function SessionCard({ role, data, now, onOpenModal, onNavigateRuangInteraksi, onToast, onGoReview, onRefresh, onOpenDispute }) {
     const isInactive = RIWAYAT_SET.includes(data.status) && data.status !== 'selesai';
 
     const renderActions = () => {
@@ -693,10 +733,11 @@ function SessionCard({ role, data, now, onOpenModal, onNavigateRuangInteraksi, o
                         onToast={onToast}
                         onCancel={() => onOpenModal && onOpenModal('batalkan', data.id)}
                         onRefresh={onRefresh}
+                        onOpenBanding={(id) => onOpenModal && onOpenModal('banding', id)}
                         onNavigateRuangInteraksi={onNavigateRuangInteraksi}
                     />
                 );
-            return <ActionsMenteeRiwayat data={data} onGoReview={onGoReview} />;
+            return <ActionsMenteeRiwayat data={data} onGoReview={onGoReview} onOpenDispute={onOpenDispute} />;
         }
         if (data.status === 'menunggu')
             return (
@@ -717,7 +758,7 @@ function SessionCard({ role, data, now, onOpenModal, onNavigateRuangInteraksi, o
                     onNavigateRuangInteraksi={onNavigateRuangInteraksi}
                 />
             );
-        return <ActionsMentorRiwayat data={data} />;
+        return <ActionsMentorRiwayat data={data} onOpenDispute={onOpenDispute} />;
     };
 
     return (
@@ -728,7 +769,6 @@ function SessionCard({ role, data, now, onOpenModal, onNavigateRuangInteraksi, o
                 }`}
         >
             <div className="flex flex-col gap-5 lg:flex-row">
-                {/* Sisi kiri: profil + 3 kotak info */}
                 <div className="min-w-0 flex-1">
                     <div className="flex items-start gap-3">
                         <Avatar online={data.online} />
@@ -766,10 +806,8 @@ function SessionCard({ role, data, now, onOpenModal, onNavigateRuangInteraksi, o
                     </div>
                 </div>
 
-                {/* Garis pembatas vertikal di desktop */}
                 <div className="hidden w-px bg-accent/40 lg:block" />
 
-                {/* Sisi kanan: aksi sesuai status */}
                 <div className="flex shrink-0 flex-col justify-between lg:w-80">
                     {renderActions()}
                 </div>
@@ -778,9 +816,6 @@ function SessionCard({ role, data, now, onOpenModal, onNavigateRuangInteraksi, o
     );
 }
 
-/* ============================================================
-   TAMPILAN KOSONG
-   ============================================================ */
 function EmptyState({ role, onOpenKetersediaan }) {
     const navigate = useNavigate();
     const cfg = EMPTY_STATES[role] || EMPTY_STATES.mentee;
@@ -838,24 +873,22 @@ function EmptyState({ role, onOpenKetersediaan }) {
     );
 }
 
-/* ============================================================
-   KOMPONEN UTAMA
-   ============================================================ */
 export default function SessionCardList({
     role = 'mentee',
     serverSessions = null,
     onRefresh,
     onOpenKetersediaan,
+    onOpenBlokirTanggal,
     onOpenModal,
+    onOpenDispute,
     onNavigateRuangInteraksi,
     onToast,
 }) {
     const navigate = useNavigate();
     const database = useDb();
     const now = useNow(30000);
-    const [filterStatus, setFilterStatus] = useState('semua'); // 'semua' | 'menunggu' | 'dikonfirmasi' | 'riwayat'
+    const [filterStatus, setFilterStatus] = useState('semua');
 
-    // Pengajuan yang lewat batas respons otomatis kedaluwarsa (refund penuh) pada mode lokal.
     useEffect(() => {
         if (serverSessions === null) {
             db.sweepExpired();
@@ -871,7 +904,6 @@ export default function SessionCardList({
 
     const filteredSessions = useMemo(() => {
         const hasil = sessionList.filter((item) => cocokFilter(filterStatus, item.status));
-        // Riwayat: terbaru di atas. Aktif: yang paling dekat jadwalnya di atas.
         return filterStatus === 'riwayat'
             ? hasil.slice().sort((a, b) => b.raw.startAt - a.raw.startAt)
             : hasil;
@@ -890,13 +922,42 @@ export default function SessionCardList({
         <div className="min-h-screen bg-lightBg p-4 sm:p-8 font-sans">
             <div className="mx-auto max-w-5xl">
 
-                <div className="mb-4">
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                     <h1 className="text-3xl font-normal text-primary">
                         {role === 'mentor' ? 'Manajemen Jadwal Sesi' : 'Jadwal Bimbingan'}
                     </h1>
+                    {kosong && role === 'mentee' && (
+                        <button
+                            type="button"
+                            onClick={onOpenKetersediaan}
+                            className="inline-flex items-center gap-2 rounded-full border border-secondary/50 bg-white px-4 py-2 text-xs font-bold text-secondary shadow-sm hover:bg-secondary/10 transition-all hover:scale-[1.02]"
+                        >
+                            <CalendarDays size={15} className="text-secondary" />
+                            <span>Atur Jadwal Luang</span>
+                        </button>
+                    )}
+                    {kosong && role === 'mentor' && (
+                        <div className="flex flex-wrap items-center gap-3">
+                            <button
+                                type="button"
+                                onClick={onOpenKetersediaan}
+                                className="inline-flex items-center gap-2 rounded-full border border-secondary/50 bg-white px-4 py-2 text-xs font-bold text-secondary shadow-sm hover:bg-secondary/10 transition-all hover:scale-[1.02]"
+                            >
+                                <CalendarDays size={15} className="text-secondary" />
+                                <span>Atur Ketersediaan</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={onOpenBlokirTanggal}
+                                className="inline-flex items-center gap-2 rounded-full border border-secondary/50 bg-white px-4 py-2 text-xs font-bold text-secondary shadow-sm hover:bg-secondary/10 transition-all hover:scale-[1.02]"
+                            >
+                                <Lock size={14} className="text-secondary" />
+                                <span>Blokir Tanggal</span>
+                            </button>
+                        </div>
+                    )}
                 </div>
 
-                {/* BAR FILTER (KIRI) DAN KETERSEDIAAN + SESI BULAN INI (KANAN - KHUSUS MENTOR) */}
                 {!kosong && (
                     <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
                         <div className="flex flex-wrap items-center gap-2">
@@ -932,8 +993,21 @@ export default function SessionCardList({
                             })}
                         </div>
 
+                        {role === 'mentee' && (
+                            <div className="flex flex-wrap items-center gap-3">
+                                <button
+                                    type="button"
+                                    onClick={onOpenKetersediaan}
+                                    className="inline-flex items-center gap-2 rounded-full border border-secondary/50 bg-white px-4 py-2 text-xs font-bold text-secondary shadow-sm hover:bg-secondary/10 transition-all hover:scale-[1.02]"
+                                >
+                                    <CalendarDays size={15} className="text-secondary" />
+                                    <span>Atur Jadwal Luang</span>
+                                </button>
+                            </div>
+                        )}
+
                         {role === 'mentor' && (
-                            <div className="flex items-center gap-3">
+                            <div className="flex flex-wrap items-center gap-3">
                                 <button
                                     type="button"
                                     onClick={onOpenKetersediaan}
@@ -941,6 +1015,15 @@ export default function SessionCardList({
                                 >
                                     <CalendarDays size={15} className="text-secondary" />
                                     <span>Atur Ketersediaan</span>
+                                </button>
+
+                                <button
+                                    type="button"
+                                    onClick={onOpenBlokirTanggal}
+                                    className="inline-flex items-center gap-2 rounded-full border border-secondary/50 bg-white px-4 py-2 text-xs font-bold text-secondary shadow-sm hover:bg-secondary/10 transition-all hover:scale-[1.02]"
+                                >
+                                    <Lock size={14} className="text-secondary" />
+                                    <span>Blokir Tanggal</span>
                                 </button>
 
                                 <div className="flex items-center gap-3 rounded-2xl bg-primary px-4 py-2 text-white shadow-sm">
@@ -957,7 +1040,6 @@ export default function SessionCardList({
                     </div>
                 )}
 
-                {/* AREA KONTEN UTAMA */}
                 {kosong ? (
                     <EmptyState role={role} onOpenKetersediaan={onOpenKetersediaan} />
                 ) : (
@@ -970,6 +1052,7 @@ export default function SessionCardList({
                                     data={session}
                                     now={now}
                                     onOpenModal={onOpenModal}
+                                    onOpenDispute={onOpenDispute}
                                     onNavigateRuangInteraksi={onNavigateRuangInteraksi}
                                     onToast={onToast}
                                     onRefresh={onRefresh}

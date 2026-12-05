@@ -13,7 +13,6 @@ class MentorProfile extends Model
 
     public $incrementing = false;
 
-    // Saldo, rating, dan status verifikasi sengaja tidak boleh diisi lewat request.
     protected $fillable = [
         'mentor_type',
         'rate_per_session',

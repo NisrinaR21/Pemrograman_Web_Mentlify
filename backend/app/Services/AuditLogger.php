@@ -6,11 +6,6 @@ use App\Models\AuditLog;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 
-/**
- * Audit log append-only dengan rantai hash.
- * hash = SHA-256( prev_hash | actor_id | actor_role | action | target_type | target_id | meta | created_at )
- * Mengubah atau menghapus satu baris akan memutus rantai, dan verify() menunjukkan baris pertama yang rusak.
- */
 class AuditLogger
 {
     public const GENESIS = '0000000000000000000000000000000000000000000000000000000000000000';
@@ -44,7 +39,6 @@ class AuditLogger
         });
     }
 
-    /** @return array{valid: bool, checked: int, broken_at: int|null} */
     public function verify(): array
     {
         $expectedPrev = self::GENESIS;

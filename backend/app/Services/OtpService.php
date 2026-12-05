@@ -2,7 +2,6 @@
 
 namespace App\Services;
 
-/** OTP check-in 6 digit, disimpan terenkripsi AES-256-GCM (kunci diturunkan dari APP_KEY). */
 class OtpService
 {
     public function generate(): string

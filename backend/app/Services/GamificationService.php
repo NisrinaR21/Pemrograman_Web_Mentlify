@@ -12,10 +12,6 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
-/**
- * Langkah 20: XP, level, streak, kuis harian, misi otomatis, dan peti poin.
- * Misi diselesaikan secara otomatis saat syarat terpenuhi (tanpa tombol klaim manual).
- */
 class GamificationService
 {
     public function today(): string
@@ -28,7 +24,6 @@ class GamificationService
         return intdiv($xp, (int) config('mentlify.gamification.xp_per_level')) + 1;
     }
 
-    /** XP, level, dan streak yang berlaku sekarang (streak putus kalau kemarin tidak ada aktivitas). */
     public function stats(int $userId): array
     {
         $p = MenteeProfile::find($userId);
@@ -50,7 +45,6 @@ class GamificationService
         ];
     }
 
-    /** Menambah XP ke profil yang sudah dikunci pemanggil, lalu menghitung ulang level. */
     private function addXp(MenteeProfile $p, int $xp): void
     {
         $p->xp = (int) $p->xp + $xp;
@@ -71,9 +65,6 @@ class GamificationService
         $p->last_active_on = $today;
     }
 
-    // ------------------------------------------------------------ kuis
-
-    /** Soal untuk hari ini: belum dijawab hari ini, tanpa kunci jawaban. */
     public function daily(User $user, ?string $faculty): array
     {
         $limit = (int) config('mentlify.gamification.daily_quiz_limit');
@@ -170,8 +161,6 @@ class GamificationService
         }
     }
 
-    // ------------------------------------------------------------ misi otomatis
-
     private function missionCatalogFor(User $user): array
     {
         return $user->role === 'mentor'
@@ -179,10 +168,6 @@ class GamificationService
             : (array) config('mentlify.missions', []);
     }
 
-    /**
-     * Memeriksa misi yang syaratnya sudah terpenuhi lalu memberikan hadiah XP & koin secara otomatis.
-     * Aman dipanggil berulang kali berkat kunci unik di tabel xp_events.
-     */
     public function syncMissions(User $user): void
     {
         $catalog = $this->missionCatalogFor($user);
@@ -258,7 +243,7 @@ class GamificationService
                     }
                 });
             } catch (UniqueConstraintViolationException) {
-                // Sudah dicatat oleh request bersamaan; abaikan dengan aman.
+
             }
         }
     }
@@ -364,7 +349,6 @@ class GamificationService
         }
     }
 
-    /** Kondisi misi diperiksa di server, bukan dipercaya dari klien. */
     private function missionDone(int $userId, string $code): bool
     {
         return match ($code) {

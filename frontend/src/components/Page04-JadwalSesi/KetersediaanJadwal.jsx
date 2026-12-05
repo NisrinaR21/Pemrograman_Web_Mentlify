@@ -18,9 +18,6 @@ import {
     deleteMentorAvailability,
 } from '../../api/booking.js';
 
-/* ============================================================
-   DATA AWAL (dipakai hanya sampai mentor menyimpan jadwalnya sendiri)
-   ============================================================ */
 const DAYS = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
 
 const INITIAL_SLOTS = {
@@ -43,7 +40,6 @@ const INITIAL_SLOTS = {
     Minggu: [],
 };
 
-// Kandidat jam mulai untuk tombol "Tambah Slot Waktu"
 const CANDIDATE_STARTS = [
     '07:00', '08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00',
     '15:00', '16:00', '17:00', '18:00', '19:00', '20:00', '21:00', '22:00', '23:00',
@@ -61,9 +57,6 @@ const addOneHour = (time) => {
     return `${String(nextHour).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 };
 
-/* ============================================================
-   KOMPONEN KECIL
-   ============================================================ */
 function Toggle({ isActive, onClick }) {
     return (
         <button
@@ -136,9 +129,6 @@ function SlotCard({ slot, onToggle, onDelete }) {
     );
 }
 
-/* ============================================================
-   KOMPONEN UTAMA
-   ============================================================ */
 export default function KetersediaanJadwal({ onBack }) {
     const isBackend = Boolean(tokenStore.get());
     const todayIndex = (new Date().getDay() + 6) % 7;
@@ -312,7 +302,6 @@ export default function KetersediaanJadwal({ onBack }) {
     return (
         <div className="min-h-screen bg-lightBg p-4 sm:p-8">
             <div className="mx-auto max-w-5xl">
-                {/* Tombol Kembali di kiri (selaras semua page) */}
                 <div className="mb-4">
                     <button
                         type="button"
@@ -324,7 +313,6 @@ export default function KetersediaanJadwal({ onBack }) {
                     </button>
                 </div>
 
-                {/* Header halaman */}
                 <p className="text-xs font-bold uppercase tracking-[0.2em] text-secondary">
                     Ketersediaan Jadwal
                 </p>
@@ -340,9 +328,7 @@ export default function KetersediaanJadwal({ onBack }) {
                     </div>
                 </div>
 
-                {/* Kartu utama */}
                 <section className="mt-8 rounded-3xl border border-accent bg-white p-6 shadow-sm">
-                    {/* Tab hari */}
                     <div className="flex items-center justify-between overflow-x-auto rounded-full bg-slate-100 p-1.5">
                         {DAYS.map((day) => {
                             const isCurrent = day === activeDay;
@@ -362,7 +348,6 @@ export default function KetersediaanJadwal({ onBack }) {
                         })}
                     </div>
 
-                    {/* Hari terpilih */}
                     <div className="mt-5 flex items-center justify-between">
                         <div className="flex items-center gap-3">
                             <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-lightBg text-secondary">
@@ -382,7 +367,6 @@ export default function KetersediaanJadwal({ onBack }) {
                         </span>
                     </div>
 
-                    {/* Daftar slot */}
                     {slots.length > 0 ? (
                         <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-3">
                             {slots.map((slot) => (
@@ -411,7 +395,6 @@ export default function KetersediaanJadwal({ onBack }) {
                         </div>
                     )}
 
-                    {/* Tombol tambah */}
                     <div className="mt-5 flex flex-wrap items-center gap-3">
                         {availableStarts.length > 0 && (
                             <select
@@ -438,7 +421,6 @@ export default function KetersediaanJadwal({ onBack }) {
                         </button>
                     </div>
 
-                    {/* Informasi ketersediaan */}
                     <div className="mt-5 rounded-xl bg-lightBg p-4">
                         <div className="flex items-center gap-2">
                             <ShieldCheck size={16} className="text-secondary" />
@@ -449,7 +431,7 @@ export default function KetersediaanJadwal({ onBack }) {
                         <p className="mt-1 pl-6 text-sm text-primary/70">
                             Slot jadwal ini akan dipilih oleh calon Mentee saat melakukan
                             booking. Pastikan jadwal Anda akurat dan selalu perbarui jika ada
-                            perubahan. Perubahan tersimpan otomatis di database Mentlify.
+                            perubahan.
                         </p>
                     </div>
                 </section>

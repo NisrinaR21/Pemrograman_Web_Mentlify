@@ -2,41 +2,36 @@ import { useSyncExternalStore } from 'react';
 import { api, tokenStore, ApiError } from './client.js';
 import { getDb, mentorTerverifikasi } from '../store/db.js';
 
-/* ------------------------------------------------------------------ */
-/* Sesi login di sisi browser                                          */
-/* Disimpan di localStorage (mentlify_session) supaya halaman tahu     */
-/* siapa yang sedang masuk: 'mentee' | 'mentor' | 'admin'.              */
-/* ------------------------------------------------------------------ */
 const SESSION_KEY = 'mentlify_session';
 const SESSION_EVENT = 'mentlify:session';
 
-// Akun demo untuk mencoba aplikasi tanpa backend (dipakai hanya bila server tidak bisa dihubungi).
-// Email & kata sandinya sama dengan DemoSeeder di backend, jadi bisa dipakai di kedua mode.
 export const DEMO_ACCOUNTS = [
   { email: 'tes@umrah.ac.id', password: 'Passw0rdA', role: 'mentee', name: 'Nadine Amalia' },
   { email: 'demo.david@umrah.ac.id', password: 'Passw0rdA', role: 'mentor', name: 'Nadine Amalia' },
-  // Peran admin (sama dengan AdminSeeder di backend)
-  { email: 'verifikator@umrah.ac.id', password: 'AdminPassw0rd', role: 'admin_verifikator', name: 'Theo Rodriguez' },
-  { email: 'sengketa@umrah.ac.id', password: 'AdminPassw0rd', role: 'admin_sengketa', name: 'Admin Sengketa' },
-  { email: 'keuangan@umrah.ac.id', password: 'AdminPassw0rd', role: 'admin_keuangan', name: 'Budi Santoso' },
-  { email: 'superadmin@umrah.ac.id', password: 'AdminPassw0rd', role: 'super_admin', name: 'Super Admin' },
+  { email: 'verifikator@umrah.ac.id', password: 'AdminPassw0rd', role: 'admin_verifikator', name: 'Mentor Verifier' },
+  { email: 'sengketa@umrah.ac.id', password: 'AdminPassw0rd', role: 'admin_sengketa', name: 'Trust & Safety Admin' },
+  { email: 'keuangan@umrah.ac.id', password: 'AdminPassw0rd', role: 'admin_keuangan', name: 'Finance Admin' },
+  { email: 'superadmin@umrah.ac.id', password: 'AdminPassw0rd', role: 'super_admin', name: 'System Administrator' },
 ];
 
-// Area admin yang boleh dibuka tiap peran (mengikuti middleware EnsureRole di backend).
 export const ADMIN_ACCESS = {
   admin_verifikator: ['verifikasi'],
-  admin_sengketa: ['keuangan'],
+  admin_sengketa: ['sengketa'],
   admin_keuangan: ['keuangan'],
-  super_admin: ['verifikasi', 'keuangan'],
+  super_admin: ['super', 'verifikasi', 'sengketa', 'keuangan'],
 };
 export const ADMIN_LABEL = {
-  admin_verifikator: 'Admin Verifikator',
-  admin_sengketa: 'Admin Sengketa',
-  admin_keuangan: 'Admin Keuangan',
-  super_admin: 'Super Admin',
+  admin_verifikator: 'Mentor Verifier',
+  admin_sengketa: 'Trust & Safety Admin',
+  admin_keuangan: 'Finance Admin',
+  super_admin: 'System Administrator',
 };
 export function adminHome(adminRole) {
-  return (ADMIN_ACCESS[adminRole] || [])[0] === 'keuangan' ? '/admin/keuangan' : '/admin/verifikasi-mentor';
+  const areas = ADMIN_ACCESS[adminRole] || [];
+  if (areas[0] === 'super') return '/admin/super';
+  if (areas[0] === 'sengketa') return '/admin/sengketa';
+  if (areas[0] === 'keuangan') return '/admin/keuangan';
+  return '/admin/verifikasi-mentor';
 }
 export function adminCan(session, area) {
   return session?.role === 'admin' && (ADMIN_ACCESS[session.adminRole] || []).includes(area);
@@ -56,12 +51,12 @@ export function getSession() {
 }
 
 export function saveSession(session) {
-  try { localStorage.setItem(SESSION_KEY, JSON.stringify(session)); } catch { /* abaikan */ }
+  try { localStorage.setItem(SESSION_KEY, JSON.stringify(session)); } catch { }
   window.dispatchEvent(new Event(SESSION_EVENT));
 }
 
 export function clearSession() {
-  try { localStorage.removeItem(SESSION_KEY); } catch { /* abaikan */ }
+  try { localStorage.removeItem(SESSION_KEY); } catch { }
   window.dispatchEvent(new Event(SESSION_EVENT));
 }
 
@@ -84,8 +79,6 @@ export function useSession() {
   return parseSession(raw);
 }
 
-// Bentuk respons /api/login dan /api/me belum saya lihat langsung, jadi pembacaan
-// token dan user dibuat toleran. Kalau nama field-nya beda, cukup ubah di sini.
 function pickToken(res) {
   return res?.token ?? res?.access_token ?? res?.plain_text_token ?? res?.data?.token ?? null;
 }
@@ -105,9 +98,15 @@ export async function refreshSessionProfile() {
   const profile = res?.profile;
   const cur = getSession();
   if (!user || !cur) return cur;
-  const role = user.role === 'mentor' || user.role === 'mentee' ? user.role : cur.role;
-  const verificationStatus = profile?.verification_status ?? cur.verificationStatus ?? null;
-  const mentorOk = role === 'mentor' ? verificationStatus === 'disetujui' : cur.mentorOk;
+  const verificationStatus = res?.mentor_verification_status ?? profile?.verification_status ?? cur.verificationStatus ?? null;
+  const isApprovedMentor = user.role === 'mentor' && verificationStatus === 'disetujui';
+  const mentorOk = isApprovedMentor;
+  const role =
+    isApprovedMentor && (cur.role === 'mentee' || cur.role === 'mentor')
+      ? cur.role
+      : user.role === 'mentor' || user.role === 'mentee'
+        ? user.role
+        : cur.role;
   const next = {
     ...cur,
     id: user.id ?? cur.id,
@@ -126,6 +125,7 @@ export async function refreshSessionProfile() {
 export async function login(email, password, expectedRole) {
   let user;
   let profile = null;
+  let serverVerificationStatus = null;
   let demo = false;
   try {
     const res = await api('/api/login', { method: 'POST', body: { email, password }, auth: false });
@@ -135,8 +135,8 @@ export async function login(email, password, expectedRole) {
     const me = await api('/api/me');
     user = me?.user ?? res?.user ?? res?.data?.user;
     profile = me?.profile ?? null;
+    serverVerificationStatus = me?.mentor_verification_status ?? null;
   } catch (err) {
-    // Server tidak bisa dihubungi: pakai akun demo bawaan agar aplikasi tetap bisa dicoba.
     const serverDown = err instanceof ApiError && err.status === 0;
     if (!serverDown) throw err;
     const akun = [...DEMO_ACCOUNTS, ...bacaAkunLokal()].find(
@@ -154,7 +154,7 @@ export async function login(email, password, expectedRole) {
 
   let role = user?.role === 'mentor' || user?.role === 'mentee' ? user.role : 'admin';
   const emailAkun = user?.email ?? email;
-  const verificationStatus = profile?.verification_status ?? (demo && role === 'mentor' ? 'disetujui' : null);
+  const verificationStatus = serverVerificationStatus ?? profile?.verification_status ?? (demo && role === 'mentor' ? 'disetujui' : null);
   let mentorOk = role === 'mentor' && (demo || verificationStatus === 'disetujui');
   if (demo && role === 'mentee' && mentorTerverifikasi(getDb(), emailAkun)) {
     mentorOk = true;
@@ -197,7 +197,6 @@ export async function logout() {
   try {
     await api('/api/logout', { method: 'POST' });
   } catch {
-    /* tetap bersihkan token lokal walau server tidak menjawab */
   }
   tokenStore.clear();
   clearSession();
@@ -216,6 +215,14 @@ export function resetPassword(payload) {
   return api('/api/password/reset', { method: 'POST', body: payload, auth: false });
 }
 
+export function changePassword(payload) {
+  return api('/api/me/password', { method: 'PUT', body: payload });
+}
+
+export function deleteAccount(payload) {
+  return api('/api/me', { method: 'DELETE', body: payload });
+}
+
 export function roleHome(user) {
   const role = user?.role;
   if (role === 'mentor') {
@@ -227,12 +234,6 @@ export function roleHome(user) {
   if (role === 'mentee') return '/mentee/dasbor';
   return adminHome(role);
 }
-/* ------------------------------------------------------------------ */
-/* Akun lokal: dipakai bila backend tidak bisa dihubungi atau rutenya   */
-/* tidak ditemukan, supaya pendaftaran dan login tetap bisa dicoba.     */
-/* Disimpan di localStorage (mentlify_local_accounts). Kata sandi       */
-/* HANYA untuk demo, jangan dipakai untuk data sungguhan.              */
-/* ------------------------------------------------------------------ */
 const ACCOUNTS_KEY = 'mentlify_local_accounts';
 
 function bacaAkunLokal() {
@@ -258,9 +259,8 @@ export async function register(payload) {
     if (sudahAda) {
       throw new ApiError(422, { errors: { email: ['Email ini sudah terdaftar. Silakan masuk.'] } });
     }
-    // Akun baru selalu mulai sebagai Mentee; peran Mentor baru aktif setelah diverifikasi admin.
     const baru = { name: String(payload.name).trim(), email, password: payload.password, role: 'mentee' };
-    try { localStorage.setItem(ACCOUNTS_KEY, JSON.stringify([...bacaAkunLokal(), baru])); } catch { /* abaikan */ }
+    try { localStorage.setItem(ACCOUNTS_KEY, JSON.stringify([...bacaAkunLokal(), baru])); } catch { }
     return { offline: true, message: 'Akun dibuat di mode lokal (backend tidak terhubung).' };
   }
 }
@@ -273,12 +273,6 @@ export async function resendVerification(email) {
     return { offline: true };
   }
 }
-/* ------------------------------------------------------------------ */
-/* Pendaftaran Mentor yang menunggu verifikasi mentor                   */
-/* Urutan untuk Mentor: Data Diri -> Unggah Dokumen -> Review Admin ->  */
-/* BARU akun dibuat dan email verifikasi dikirim. Data pendaftaran      */
-/* ditahan di browser (mentlify_pending_mentor) sampai disetujui.       */
-/* ------------------------------------------------------------------ */
 const PENDING_KEY = 'mentlify_pending_mentor';
 
 function bacaPending() {
@@ -291,7 +285,7 @@ function bacaPending() {
 export function simpanPendaftaranMentor(rec) {
   const email = String(rec.email).trim().toLowerCase();
   const sisa = bacaPending().filter((x) => x.email !== email);
-  try { localStorage.setItem(PENDING_KEY, JSON.stringify([...sisa, { ...rec, email }])); } catch { /* abaikan */ }
+  try { localStorage.setItem(PENDING_KEY, JSON.stringify([...sisa, { ...rec, email }])); } catch { }
 }
 
 export function ambilPendaftaranMentor(email) {
@@ -301,5 +295,5 @@ export function ambilPendaftaranMentor(email) {
 
 export function hapusPendaftaranMentor(email) {
   const e = String(email || '').trim().toLowerCase();
-  try { localStorage.setItem(PENDING_KEY, JSON.stringify(bacaPending().filter((x) => x.email !== e))); } catch { /* abaikan */ }
+  try { localStorage.setItem(PENDING_KEY, JSON.stringify(bacaPending().filter((x) => x.email !== e))); } catch { }
 }

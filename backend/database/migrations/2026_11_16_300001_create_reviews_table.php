@@ -10,12 +10,12 @@ return new class extends Migration
     {
         Schema::create('reviews', function (Blueprint $table) {
             $table->id();
-            $table->unsignedBigInteger('booking_id')->unique(); // satu ulasan per sesi
+            $table->unsignedBigInteger('booking_id')->unique();
             $table->unsignedBigInteger('mentor_id')->index();
             $table->unsignedBigInteger('mentee_id')->index();
-            $table->unsignedTinyInteger('rating'); // 1-5
+            $table->unsignedTinyInteger('rating');
             $table->text('comment')->nullable();
-            $table->string('status')->default('tampil'); // tampil / disembunyikan
+            $table->string('status')->default('tampil');
             $table->text('moderation_note')->nullable();
             $table->unsignedBigInteger('moderated_by')->nullable();
             $table->timestamp('moderated_at')->nullable();

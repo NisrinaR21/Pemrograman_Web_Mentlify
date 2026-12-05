@@ -11,7 +11,7 @@ return new class extends Migration
         Schema::create('mentee_availabilities', function (Blueprint $table) {
             $table->id();
             $table->foreignId('mentee_id')->constrained('mentee_profiles', 'user_id')->cascadeOnDelete();
-            $table->unsignedTinyInteger('day_of_week'); // 1 = Senin ... 7 = Minggu
+            $table->unsignedTinyInteger('day_of_week');
             $table->time('start_time');
             $table->time('end_time');
             $table->string('timezone', 4)->default('WIB');

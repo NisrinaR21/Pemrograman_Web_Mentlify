@@ -8,11 +8,6 @@ use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 
-/**
- * Sengketa (langkah 14-15).
- * Dibuka oleh: OTP terkunci (otomatis) atau laporan mentee "mentor tidak hadir".
- * SLA 3 hari kerja WIB, pengingat di hari kerja ke-2. Putusan hanya oleh admin sengketa.
- */
 class DisputeService
 {
     public function __construct(
@@ -23,7 +18,6 @@ class DisputeService
     ) {
     }
 
-    /** Membuka sengketa. Pemanggil bertanggung jawab mengubah status booking jadi `sengketa`. */
     public function open(Booking $b, string $reason, ?int $openedBy, ?string $description = null): int
     {
         $now = now();
@@ -48,10 +42,6 @@ class DisputeService
         return $id;
     }
 
-    /**
-     * Pengingat hari kerja ke-2: ditandai sekali dan dicatat di AuditLog (aktor: sistem).
-     * Admin sengketa juga diberi notifikasi di dalam aplikasi (langkah 18).
-     */
     public function remindDue(): int
     {
         $rows = DB::table('disputes')
@@ -65,7 +55,7 @@ class DisputeService
 
         foreach ($rows as $row) {
             DB::transaction(function () use ($row, &$n) {
-                // Penjaga whereNull supaya dua proses bersamaan tidak mencatat pengingat dua kali.
+
                 $changed = DB::table('disputes')->where('id', $row->id)->whereNull('reminded_at')
                     ->update(['reminded_at' => now(), 'updated_at' => now()]);
 
@@ -83,7 +73,6 @@ class DisputeService
         return $n;
     }
 
-    /** Admin sengketa mengambil kasus untuk ditinjau. */
     public function review(User $admin, int $id): object
     {
         return DB::transaction(function () use ($admin, $id) {
@@ -106,12 +95,13 @@ class DisputeService
         });
     }
 
-    /**
-     * Klarifikasi dari mentee/mentor, atau permintaan klarifikasi dari admin sengketa.
-     * Tidak menghentikan hitungan SLA.
-     */
-    public function addNote(User $user, int $id, string $body): int
-    {
+    public function addNote(
+        User $user,
+        int $id,
+        string $body,
+        ?string $attachmentPath = null,
+        ?string $attachmentName = null
+    ): int {
         $d = DB::table('disputes')->find($id);
         $b = $d ? Booking::find($d->booking_id) : null;
 
@@ -119,7 +109,6 @@ class DisputeService
         $isMentee = $b && (int) $b->mentee_id === (int) $user->id;
         $isMentor = $b && (int) $b->mentor_id === (int) $user->id;
 
-        // Orang di luar sengketa tidak boleh tahu kasusnya ada.
         if (! $d || ! ($isAdmin || $isMentee || $isMentor)) {
             throw new BookingException('Sengketa tidak ditemukan.', 404, 'tidak_ada');
         }
@@ -134,20 +123,16 @@ class DisputeService
             'author_role' => $isAdmin ? 'admin_sengketa' : ($isMentee ? 'mentee' : 'mentor'),
             'kind' => $isAdmin ? 'permintaan_klarifikasi' : 'klarifikasi',
             'body' => $body,
+            'attachment_path' => $attachmentPath,
+            'attachment_name' => $attachmentName,
             'created_at' => now(),
             'updated_at' => now(),
         ]);
     }
 
-    /**
-     * Putusan admin sengketa.
-     *  - refund_penuh : mentee dapat 100%. Kalau alasannya mentor tidak hadir, pelanggaran mentor dicatat.
-     *  - distribusi   : mentee dapat $menteePercent% (1-99), sisanya ke mentor dengan komisi 20%.
-     *  - tolak        : pengaduan ditolak, seluruh escrow ke mentor dengan komisi 20%.
-     */
-    public function decide(User $admin, int $id, string $decision, ?int $menteePercent, string $note): object
+    public function decide(User $admin, int $id, string $decision, ?int $menteePercent, string $note, ?bool $recordViolation = null): object
     {
-        return DB::transaction(function () use ($admin, $id, $decision, $menteePercent, $note) {
+        return DB::transaction(function () use ($admin, $id, $decision, $menteePercent, $note, $recordViolation) {
             $d = $this->lock($id);
 
             if ($d->status === 'diputus') {
@@ -171,7 +156,8 @@ class DisputeService
                 $b->status = 'refund_sengketa';
                 $b->cancelled_at = $now;
 
-                if ($d->reason === 'mentor_tidak_hadir') {
+                $shouldViolate = $recordViolation === true || ($recordViolation === null && $d->reason === 'mentor_tidak_hadir');
+                if ($shouldViolate) {
                     $this->violation((int) $b->mentor_id, (int) $b->id, 'tidak_hadir', 'Terbukti tidak hadir (putusan sengketa #'.$id.').');
                 }
             } elseif ($decision === 'distribusi') {
@@ -179,7 +165,7 @@ class DisputeService
                 $this->escrow->settle($b, (int) $b->escrow_main - (int) $b->refunded_main, (int) $b->escrow_promo - (int) $b->refunded_promo);
                 $b->status = 'selesai';
                 $b->completed_at = $now;
-            } else { // tolak
+            } else {
                 $this->escrow->settle($b);
                 $b->status = 'selesai';
                 $b->completed_at = $now;
@@ -188,6 +174,10 @@ class DisputeService
             $b->active_slot = null;
             $b->status_note = 'Putusan sengketa: '.$decision.'.';
             $b->save();
+
+            if (in_array($decision, ['tolak', 'distribusi'], true)) {
+                app(BadgeService::class)->evaluate((int) $b->mentor_id);
+            }
 
             DB::table('disputes')->where('id', $id)->update([
                 'status' => 'diputus',
@@ -221,18 +211,46 @@ class DisputeService
 
     public function violation(int $mentorId, ?int $bookingId, string $type, ?string $note): void
     {
-        // Unik per (booking, jenis): proses ulang tidak menggandakan pelanggaran.
+        $now = now();
         DB::table('mentor_violations')->insertOrIgnore([
             'mentor_id' => $mentorId,
             'booking_id' => $bookingId,
             'type' => $type,
             'note' => $note,
-            'created_at' => now(),
-            'updated_at' => now(),
+            'created_at' => $now,
+            'updated_at' => $now,
         ]);
+
+        $since = $now->copy()->subDays(30);
+        if ($type === 'batal_mepet') {
+            $cnt = DB::table('mentor_violations')->where('mentor_id', $mentorId)->where('type', 'batal_mepet')->where('created_at', '>=', $since)->count();
+            if ($cnt === 3) {
+                $this->notify->send($mentorId, 'peringatan_batal', 'Peringatan pembatalan mendadak', 'Kamu sudah 3 kali membatalkan sesi < 6 jam dalam 30 hari terakhir. Pembatalan ke-4 akan memicu peninjauan akun.', []);
+            } elseif ($cnt >= 4 && ! DB::table('account_reviews')->where('user_id', $mentorId)->where('trigger_type', 'pembatalan_mendadak_berulang')->where('status', 'terbuka')->exists()) {
+                DB::table('account_reviews')->insert([
+                    'user_id' => $mentorId,
+                    'trigger_type' => 'pembatalan_mendadak_berulang',
+                    'status' => 'terbuka',
+                    'summary' => $cnt.' pembatalan mendadak (< 6 jam) dalam 30 hari terakhir.',
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ]);
+            }
+        } elseif ($type === 'tidak_hadir') {
+            $cnt = DB::table('mentor_violations')->where('mentor_id', $mentorId)->where('type', 'tidak_hadir')->where('created_at', '>=', $since)->count();
+            if ($cnt >= 2 && ! DB::table('account_reviews')->where('user_id', $mentorId)->where('trigger_type', 'sengketa_berulang')->where('status', 'terbuka')->exists()) {
+                DB::table('account_reviews')->insert([
+                    'user_id' => $mentorId,
+                    'trigger_type' => 'sengketa_berulang',
+                    'status' => 'terbuka',
+                    'summary' => $cnt.' pelanggaran ketidakhadiran (mentor_no_show) dalam 30 hari terakhir.',
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ]);
+            }
+        }
     }
 
-    /** Bentuk respons satu sengketa. */
     public function present(object $d): array
     {
         $open = $d->status !== 'diputus';

@@ -36,15 +36,11 @@ import logoBiru from '../../assets/logo-biru.png';
 import { db, useDb, verifikasiPelamar, BATAS_PENGAJUAN_VERIFIKASI } from '../../store/db.js';
 import { saveFile } from '../../api/fileStore.js';
 
-/* ------------------------------------------------------------------ */
-/*  Konfigurasi & data dummy                                           */
-/* ------------------------------------------------------------------ */
-
-const LOCK_DURATION = 14 * 60 + 59; // 14:59
-const RESEND_DURATION = 59; // detik
-const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5 MB
+const LOCK_DURATION = 14 * 60 + 59;
+const RESEND_DURATION = 59;
+const MAX_FILE_SIZE = 5 * 1024 * 1024;
 const MAX_ATTEMPTS = 3;
-const SAMPLE_FILE_SIZE = 2516582; // ≈ 2.4 MB
+const SAMPLE_FILE_SIZE = 2516582;
 const SAMPLE_SUBMISSION = { id: '#MTL-2025-0842', sentAt: '24 Mei 2025, 10.32 WIB' };
 
 const FAKULTAS_DATA = {
@@ -197,20 +193,12 @@ const REJECTION_REASONS = [
   },
 ];
 
-/* ------------------------------------------------------------------ */
-/*  Kelas Tailwind yang dipakai ulang                                  */
-/* ------------------------------------------------------------------ */
-
 const EYEBROW = 'text-xs font-bold uppercase tracking-[0.18em] text-secondary';
 const INPUT_BASE =
   'w-full rounded-2xl border border-accent bg-white px-4 py-3 text-sm font-medium text-primary outline-none transition-all duration-200 placeholder:text-slate-400 focus:border-secondary focus:ring-4 focus:ring-secondary/10';
 const INPUT_CLASS = INPUT_BASE;
 const PRIMARY_BUTTON =
   'flex w-full items-center justify-center gap-2 rounded-full bg-secondary px-4 py-4 text-base font-medium text-white shadow-lg shadow-secondary/30 transition-all duration-200 hover:brightness-110 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:shadow-none disabled:hover:brightness-100';
-
-/* ------------------------------------------------------------------ */
-/*  Helper umum                                                        */
-/* ------------------------------------------------------------------ */
 
 function formatTime(totalSeconds) {
   const minutes = String(Math.floor(totalSeconds / 60)).padStart(2, '0');
@@ -269,7 +257,7 @@ function getStepStates(approvalStatus, langkah = 'unggah') {
   if (approvalStatus === 'belum_unggah' && langkah === 'data') return ['active', 'pending', 'pending'];
   if (approvalStatus === 'belum_unggah') return ['done', 'active', 'pending'];
   if (approvalStatus === 'disetujui') return ['done', 'done', 'done'];
-  return ['done', 'done', 'active']; // menunggu & ditolak
+  return ['done', 'done', 'active'];
 }
 
 function getStepCaption(stepIndex, state) {
@@ -322,10 +310,6 @@ function Field({ label, htmlFor, error, hint, children }) {
   );
 }
 
-/* ------------------------------------------------------------------ */
-/*  Halaman Login                                                      */
-/* ------------------------------------------------------------------ */
-
 function LoginPage({
   form,
   setForm,
@@ -342,7 +326,6 @@ function LoginPage({
 }) {
   return (
     <div className="grid flex-1 md:grid-cols-[38%_1fr]">
-      {/* Panel kiri (branding) */}
       <aside className="relative hidden overflow-hidden bg-gradient-to-br from-[#1C4E80] to-[#0D2847] p-8 text-white md:flex md:flex-col lg:p-12">
         <div
           aria-hidden="true"
@@ -370,7 +353,6 @@ function LoginPage({
           </p>
         </div>
 
-        {/* Kartu testimonial */}
         <div className="relative z-10 mt-auto rounded-2xl border border-white/20 bg-white/10 p-5 backdrop-blur-md">
           <div className="flex gap-1 text-accentYellow">
             {Array.from({ length: TESTIMONIAL.rating }).map((_, i) => (
@@ -395,7 +377,6 @@ function LoginPage({
         />
       </aside>
 
-      {/* Panel kanan (form) */}
       <main className="flex items-center justify-center px-6 py-12 md:px-10 lg:px-16">
         <div className="w-full max-w-[476px]">
           <div className="mb-8 md:hidden">
@@ -529,10 +510,6 @@ function LoginPage({
   );
 }
 
-/* ------------------------------------------------------------------ */
-/*  Halaman Register                                                   */
-/* ------------------------------------------------------------------ */
-
 function RegisterPage({
   role,
   setRole,
@@ -552,7 +529,6 @@ function RegisterPage({
 
   return (
     <div className="grid flex-1 md:grid-cols-[38%_1fr]">
-      {/* Panel kiri (branding) */}
       <aside className="relative hidden overflow-hidden bg-lightBg p-8 md:flex md:flex-col lg:p-12">
         <div className="relative z-10">
           <Logo variant="color" />
@@ -595,7 +571,6 @@ function RegisterPage({
         </div>
       </aside>
 
-      {/* Panel kanan (form) */}
       <main className="flex items-center justify-center bg-white px-6 py-12 md:px-8 lg:px-14">
         <div className="w-full max-w-[612px]">
           <div className="mb-8 md:hidden">
@@ -607,7 +582,6 @@ function RegisterPage({
             Bergabung dengan Mentlify
           </h2>
 
-          {/* Toggle Mentee / Mentor */}
           <div
             role="tablist"
             aria-label="Pilih peran"
@@ -673,7 +647,6 @@ function RegisterPage({
             )}
 
             <div className="grid gap-5 sm:grid-cols-2">
-              {/* Baris 1: Nama Lengkap */}
               <div className="sm:col-span-2">
                 <Field label="Nama Lengkap" htmlFor="reg-nama" error={errors.nama}>
                   <input
@@ -688,7 +661,6 @@ function RegisterPage({
                 </Field>
               </div>
 
-              {/* Baris 2: Pilihan Fakultas & Program Studi */}
               <Field label="Fakultas" htmlFor="reg-fakultas" error={errors.fakultas}>
                 <div className="relative">
                   <select
@@ -740,7 +712,6 @@ function RegisterPage({
                 </div>
               </Field>
 
-              {/* Baris 3: Email */}
               <div className="sm:col-span-2">
                 <Field
                   label="Email"
@@ -767,7 +738,6 @@ function RegisterPage({
                 )}
               </div>
 
-              {/* Kata Sandi & Konfirmasi Password */}
               <Field label="Kata Sandi" htmlFor="reg-password" error={errors.password}>
                 <input
                   id="reg-password"
@@ -875,10 +845,6 @@ function RegisterPage({
   );
 }
 
-/* ------------------------------------------------------------------ */
-/*  Halaman Verifikasi Email                                           */
-/* ------------------------------------------------------------------ */
-
 function VerificationPage({
   status,
   email,
@@ -981,7 +947,7 @@ function VerificationPage({
         ) : (
           <>
             <button type="button" onClick={onOpenMail} className={`${PRIMARY_BUTTON} mt-7`}>
-              Buka Email Kampus
+              {/@([a-z0-9-]+\.)*ac\.id$/i.test(email) ? 'Buka Email Kampus' : 'Buka Kotak Email'}
               <ArrowUpRight className="h-4 w-4" />
             </button>
 
@@ -1014,10 +980,6 @@ function VerificationPage({
     </div>
   );
 }
-
-/* ------------------------------------------------------------------ */
-/*  Bagian-bagian Onboarding Mentor                                    */
-/* ------------------------------------------------------------------ */
 
 function Stepper({ approvalStatus, langkah }) {
   const states = getStepStates(approvalStatus, langkah);
@@ -1394,7 +1356,7 @@ function OnboardingPage({
           <div className="mt-12 text-center">
             <p className={EYEBROW}>Verifikasi Mentor</p>
             <h1 className="mt-3 text-3xl font-extrabold tracking-tight text-primary sm:text-4xl">
-              {dataLangkah ? 'Lengkapi Data Diri' : approvalStatus === 'belum_unggah' ? 'Unggah Dokumen Pendukung' : 'Review Admin Verifikator'}
+              {dataLangkah ? 'Lengkapi Data Diri' : approvalStatus === 'belum_unggah' ? 'Unggah Dokumen Pendukung' : 'Review Mentor Verifier'}
             </h1>
             <p className="mt-3 text-sm text-primary/70">
               {dataLangkah
@@ -1489,7 +1451,7 @@ function OnboardingPage({
             <section className="mt-6 rounded-3xl border border-red-200 bg-red-50 p-6 text-sm text-red-800">
               <h2 className="text-lg font-bold">Pengajuan Terkunci</h2>
               <p className="mt-2">
-                Berkasmu sudah ditolak {BATAS_PENGAJUAN_VERIFIKASI} kali. Hanya super admin yang dapat membuka kembali pengajuan ini.
+                Berkasmu sudah ditolak {BATAS_PENGAJUAN_VERIFIKASI} kali. Hanya System Administrator yang dapat membuka kembali pengajuan ini.
                 Catatan terakhir: {catatanAdmin || '-'}
               </p>
             </section>
@@ -1504,24 +1466,17 @@ function OnboardingPage({
   );
 }
 
-/* ------------------------------------------------------------------ */
-/*  Komponen Utama (AuthForm)                                          */
-/* ------------------------------------------------------------------ */
-
 export default function AuthForm({
   onSuccessLogin,
   onForgotPassword,
   initialMode = 'login',
 }) {
-  // 'login' | 'register' | 'verification' | 'onboarding'
   const [authMode, setAuthMode] = useState(initialMode);
 
-  // --- Login State ---
   const [loginForm, setLoginForm] = useState({ email: '', password: '', remember: false });
   const [showPassword, setShowPassword] = useState(false);
   const [simulateLock, setSimulateLock] = useState(false);
   const [loginError, setLoginError] = useState('');
-  // Pesan hasil verifikasi e-mail: backend mengarahkan ke /login?verified=1 (berhasil) atau =0 (gagal).
   const [loginNotice, setLoginNotice] = useState(() => {
     const flag = new URLSearchParams(window.location.search).get('verified');
     if (flag === '1') {
@@ -1538,22 +1493,19 @@ export default function AuthForm({
   const [loginLoading, setLoginLoading] = useState(false);
   const [lockSeconds, setLockSeconds] = useState(LOCK_DURATION);
 
-  // --- Register State ---
-  const [role, setRole] = useState('mentee'); // 'mentee' | 'mentor'
-  const [mentorStatus, setMentorStatus] = useState('mahasiswa'); // 'mahasiswa' | 'alumni'
+  const [role, setRole] = useState('mentee');
+  const [mentorStatus, setMentorStatus] = useState('mahasiswa');
   const [registerForm, setRegisterForm] = useState(EMPTY_REGISTER_FORM);
   const [registerErrors, setRegisterErrors] = useState({});
   const [registerLoading, setRegisterLoading] = useState(false);
   const [resending, setResending] = useState(false);
   const [agree, setAgree] = useState(false);
 
-  // --- Verifikasi State ---
   const [verifyEmail, setVerifyEmail] = useState('mhs@kampus.ac.id');
-  const [verifyStatus, setVerifyStatus] = useState('default'); // 'default' | 'sent' | 'expired'
+  const [verifyStatus, setVerifyStatus] = useState('default');
   const [offlineRegister, setOfflineRegister] = useState(false);
   const [resendSeconds, setResendSeconds] = useState(RESEND_DURATION);
 
-  // --- Onboarding State ---
   const [applicant, setApplicant] = useState(DEFAULT_APPLICANT);
   const [uploadedFile, setUploadedFile] = useState(null);
   const [fileError, setFileError] = useState('');
@@ -1561,11 +1513,10 @@ export default function AuthForm({
   const [cvError, setCvError] = useState('');
   const [submitError, setSubmitError] = useState('');
   const [retrying, setRetrying] = useState(false);
-  const [langkah, setLangkah] = useState('data'); // 'data' | 'unggah' (langkah verifikasi mentor)
+  const [langkah, setLangkah] = useState('data');
   const [dataDiri, setDataDiri] = useState({ nomorInduk: '', jurusan: '', detailAkademik: '', ipk: '', keahlian: '', organisasi: '', motivasi: '' });
   const [dataErrors, setDataErrors] = useState({});
   const finalizingRef = useRef(false);
-  // Status persetujuan dibaca dari database verifikasi, jadi berubah saat Admin Verifikator memutuskan.
   const database = useDb();
   const verifRec = verifikasiPelamar(database, applicant.email);
   const terkunci = verifRec?.status === 'terkunci';
@@ -1580,7 +1531,6 @@ export default function AuthForm({
     : null;
   const attemptCount = (verifRec?.rejectCount || 0) + (verifRec?.status === 'ditolak' ? 0 : 1);
 
-  /* Hitung mundur akun terkunci */
   useEffect(() => {
     if (!simulateLock) return undefined;
     const timer = setInterval(() => {
@@ -1596,19 +1546,15 @@ export default function AuthForm({
     }
   }, [simulateLock, lockSeconds]);
 
-  /* Hitung mundur kirim ulang email */
   useEffect(() => {
     if (authMode !== 'verification' || resendSeconds <= 0) return undefined;
     const timer = setTimeout(() => setResendSeconds((prev) => prev - 1), 1000);
     return () => clearTimeout(timer);
   }, [authMode, resendSeconds]);
 
-  // Bersihkan sisa state pendaftaran lokal lama agar login selalu mengikuti data server MySQL.
   useEffect(() => {
-    try { localStorage.removeItem('mentlify_pending_mentor'); } catch { /* abaikan */ }
+    try { localStorage.removeItem('mentlify_pending_mentor'); } catch { }
   }, []);
-
-  /* ---------------- Aksi Auth ---------------- */
 
   const toggleLock = (checked) => {
     setSimulateLock(checked);
@@ -1621,14 +1567,13 @@ export default function AuthForm({
     setLoginError('');
     setLoginLoading(true);
     try {
-      const user = await apiLogin(loginForm.email.trim(), loginForm.password, 'user');
+      const user = await apiLogin(loginForm.email.trim(), loginForm.password);
       if (typeof onSuccessLogin === 'function') {
         onSuccessLogin(user);
       } else {
         window.location.assign('/');
       }
     } catch (err) {
-      // Akun dikunci 15 menit setelah 5 kali gagal (proposal 3.4.1).
       const locked = err.status === 423 || /kunci/i.test(err.message || '');
       if (locked) {
         setSimulateLock(true);
@@ -1697,7 +1642,7 @@ export default function AuthForm({
 
   const handleRegisterSubmit = async (event) => {
     event.preventDefault();
-    if (registerLoading) return; // cegah klik ganda selama e-mail dikirim
+    if (registerLoading) return;
 
     const isAlumni = role === 'mentor' && mentorStatus === 'alumni';
     const email = registerForm.email.trim();
@@ -1731,7 +1676,9 @@ export default function AuthForm({
         password: registerForm.password,
         password_confirmation: registerForm.konfirmasi,
         campus: 'Universitas Maritim Raja Ali Haji',
+        prodi: registerForm.prodi,
         role,
+        ...(role === 'mentor' ? { mentor_type: mentorStatus } : {}),
       });
       setOfflineRegister(!!hasilDaftar?.offline);
     } catch (err) {
@@ -1761,7 +1708,6 @@ export default function AuthForm({
     try {
       await apiResend(verifyEmail);
     } catch {
-      /* pesan sama untuk semua kasus */
     } finally {
       setResending(false);
     }
@@ -1773,15 +1719,12 @@ export default function AuthForm({
     window.open('https://mail.google.com', '_blank', 'noopener,noreferrer');
   };
 
-  // Navigasi dari Verifikasi -> Onboarding untuk Mentor
   const handleProceedToOnboarding = () => {
     setAuthMode('onboarding');
     setUploadedFile(null);
     setCvFile(null);
     setRetrying(false);
   };
-
-  /* ---------------- Aksi Onboarding ---------------- */
 
   const handlePickFile = (file) => {
     const typeAllowed =
@@ -1878,7 +1821,6 @@ export default function AuthForm({
     setRetrying(true);
   };
 
-  // Setelah admin menyetujui verifikasi mentor, baru akun dibuat & email verifikasi dikirim.
   useEffect(() => {
     if (authMode !== 'onboarding' || adminApprovalStatus !== 'disetujui') return;
     const pending = ambilPendaftaranMentor(applicant.email);
@@ -1902,8 +1844,6 @@ export default function AuthForm({
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authMode, adminApprovalStatus, applicant.email]);
-
-  /* ---------------- Render ---------------- */
 
   return (
     <div className="flex min-h-screen flex-col bg-white font-sans text-primary">

@@ -17,7 +17,6 @@ class BookingController extends Controller
     {
     }
 
-    /** Membuat booking (langkah 10). */
     public function store(Request $request): JsonResponse
     {
         $data = $request->validate([
@@ -43,7 +42,6 @@ class BookingController extends Controller
         });
     }
 
-    /** Daftar booking. ?as=mentee (default) atau ?as=mentor; ?status=... */
     public function index(Request $request): JsonResponse
     {
         $data = $request->validate([
@@ -89,7 +87,6 @@ class BookingController extends Controller
         return response()->json(['booking' => $this->payload($b, $request)]);
     }
 
-    /** Mentor menerima booking (langkah 11). */
     public function confirm(Request $request, int $id): JsonResponse
     {
         $data = $request->validate([
@@ -117,7 +114,6 @@ class BookingController extends Controller
         });
     }
 
-    /** Mentor menolak booking (langkah 11). */
     public function reject(Request $request, int $id): JsonResponse
     {
         $data = $request->validate([
@@ -134,7 +130,6 @@ class BookingController extends Controller
         });
     }
 
-    /** Mentor check-in dengan OTP dari mentee (langkah 12). */
     public function checkin(Request $request, int $id): JsonResponse
     {
         $data = $request->validate([
@@ -153,7 +148,6 @@ class BookingController extends Controller
         });
     }
 
-    /** Pembatalan oleh mentee atau mentor (langkah 13). Refund bertingkat untuk mentee. */
     public function cancel(Request $request, int $id): JsonResponse
     {
         $data = $request->validate([
@@ -182,21 +176,35 @@ class BookingController extends Controller
         });
     }
 
-    /** Mentee melaporkan mentor tidak hadir (langkah 14). */
     public function reportNoShow(Request $request, int $id): JsonResponse
     {
         $data = $request->validate([
             'description' => ['required', 'string', 'min:10', 'max:1000'],
+            'attachment' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:5120'],
         ], [
             'description.required' => 'Jelaskan singkat apa yang terjadi.',
             'description.min' => 'Penjelasan minimal 10 karakter.',
+            'attachment.mimes' => 'Bukti harus berformat PDF, JPG, atau PNG.',
+            'attachment.max' => 'Ukuran bukti maksimal 5 MB.',
         ]);
 
         return $this->run(function () use ($request, $id, $data) {
             $r = $this->bookings->reportNoShow($request->user(), $id, $data['description']);
 
+            if ($request->hasFile('attachment')) {
+                $file = $request->file('attachment');
+                $path = $file->store('disputes/'.$r['dispute_id']);
+                app(\App\Services\DisputeService::class)->addNote(
+                    $request->user(),
+                    $r['dispute_id'],
+                    $data['description'],
+                    $path,
+                    $file->getClientOriginalName()
+                );
+            }
+
             return response()->json([
-                'message' => 'Laporan diterima. Koin tetap ditahan sampai admin sengketa memutus (maksimal 3 hari kerja).',
+                'message' => 'Laporan diterima. Koin tetap ditahan sampai Trust & Safety Admin memutus (maksimal 3 hari kerja).',
                 'dispute_id' => $r['dispute_id'],
                 'booking' => $this->payload($r['booking']->load(['mentor:id,name', 'mentee:id,name', 'topic']), $request),
             ], 201);
@@ -212,10 +220,6 @@ class BookingController extends Controller
         }
     }
 
-    /**
-     * Tautan sesi dan OTP hanya terlihat saat jendela sesi terbuka (15 menit sebelum mulai sampai
-     * 15 menit setelah selesai). OTP hanya terlihat oleh mentee; mentor harus memasukkannya.
-     */
     private function payload(Booking $b, Request $request): array
     {
         $cfg = config('mentlify.session');
@@ -254,13 +258,13 @@ class BookingController extends Controller
             'meeting_url' => $live && $inWindow ? $b->meeting_url : null,
             'otp' => $showOtp ? $this->otp->decrypt($b->otp_encrypted) : null,
             'otp_locked' => (bool) $b->otp_locked_at,
-            // Langkah 13: pembatalan. Mentee melihat persen refund kalau membatalkan sekarang.
+
             'can_cancel' => $canCancel,
             'cancel_refund_percent' => $canCancel ? ($isMentee ? $this->bookings->menteeRefundPercent($b) : 100) : null,
             'cancel_is_violation' => $canCancel && ! $isMentee
                 ? $secsToStart < (int) config('mentlify.cancellation.mentor_violation_hours') * 3600
                 : null,
-            // Langkah 14: tombol lapor mentor tidak hadir (hanya mentee).
+
             'report_opens_at' => $reportOpens->format('Y-m-d\TH:i:s\Z'),
             'can_report_no_show' => $isMentee
                 && in_array($b->status, ['dikonfirmasi', 'berlangsung'], true)
@@ -270,7 +274,8 @@ class BookingController extends Controller
                 : null,
             'checkin_at' => $b->checkin_at?->format('Y-m-d\TH:i:s\Z'),
             'completed_at' => $b->completed_at?->format('Y-m-d\TH:i:s\Z'),
-            // Rincian keuangan hanya relevan bagi pihak terkait.
+            'has_review' => $b->status === 'selesai' && DB::table('reviews')->where('booking_id', $b->id)->exists(),
+
             'settlement' => $b->status === 'selesai' && $b->mentor_id === $uid ? [
                 'commission_main' => $b->commission_main,
                 'commission_promo' => $b->commission_promo,
