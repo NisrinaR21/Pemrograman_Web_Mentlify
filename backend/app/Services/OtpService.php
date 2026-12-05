@@ -31,6 +31,17 @@ class OtpService
         return $plain === false ? null : $plain;
     }
 
+    public function matches(?string $payload, string $input): bool
+    {
+        if ($payload === null || $payload === '') {
+            return false;
+        }
+
+        $plain = $this->decrypt($payload);
+
+        return $plain !== null && hash_equals($plain, $input);
+    }
+
     private function key(): string
     {
         return hash('sha256', 'mentlify-otp|'.config('app.key'), true);

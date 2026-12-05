@@ -70,8 +70,22 @@ class EscrowService
 
     public function refund(Booking $b, int $percent = 100): array
     {
-        $mainBack = intdiv($b->escrow_main * $percent, 100);
-        $promoBack = intdiv($b->escrow_promo * $percent, 100);
+        $u = (int) $b->escrow_main;
+        $p = (int) $b->escrow_promo;
+        $total = $u + $p;
+
+        if ($percent >= 100) {
+            $mainBack = $u;
+            $promoBack = $p;
+        } elseif ($percent <= 0 || $total <= 0) {
+            $mainBack = 0;
+            $promoBack = 0;
+        } else {
+            // Pembulatan ke atas dari total escrow; kembalikan Koin Utama terlebih dahulu (SRS 5.4).
+            $r = intdiv($total * $percent + 99, 100);
+            $mainBack = min($u, $r);
+            $promoBack = min($p, $r - $mainBack);
+        }
 
         $profile = MenteeProfile::lockForUpdate()->find($b->mentee_id);
 
@@ -87,6 +101,7 @@ class EscrowService
 
         if ($promoBack > 0) {
             $left = $promoBack;
+            $graceDays = (int) config('mentlify.session.refund_lot_days', 7);
 
             foreach ($b->promo_allocations ?? [] as $alloc) {
                 if ($left <= 0) {
@@ -100,17 +115,26 @@ class EscrowService
                     $lot->remaining += $give;
                     $lot->save();
                 } else {
-
                     PromoLot::create([
                         'user_id' => $b->mentee_id,
                         'source' => 'refund',
                         'amount' => $give,
                         'remaining' => $give,
-                        'expires_at' => now()->addDays((int) config('mentlify.session.refund_lot_days')),
+                        'expires_at' => now()->addDays($graceDays),
                     ]);
                 }
 
                 $left -= $give;
+            }
+
+            if ($left > 0) {
+                PromoLot::create([
+                    'user_id' => $b->mentee_id,
+                    'source' => 'refund',
+                    'amount' => $left,
+                    'remaining' => $left,
+                    'expires_at' => now()->addDays($graceDays),
+                ]);
             }
 
             $profile->promo_balance += $promoBack;
@@ -125,7 +149,7 @@ class EscrowService
         return ['main' => $mainBack, 'promo' => $promoBack];
     }
 
-    public function settle(Booking $b, ?int $main = null, ?int $promo = null): void
+    public function settle(Booking $b, ?int $main = null, ?int $promo = null, bool $incrementCompleted = true): void
     {
         $pct = (int) config('mentlify.commission_percent');
 
@@ -137,22 +161,51 @@ class EscrowService
         $earnMain = $main - $commissionMain;
         $earnPromo = $promo - $commissionPromo;
 
-        DB::table('mentor_profiles')->where('user_id', $b->mentor_id)->update([
+        $updates = [
             'redeemable_balance' => DB::raw('redeemable_balance + '.$earnMain),
-            'non_redeemable_balance' => DB::raw('non_redeemable_balance + '.$earnPromo),
-            'completed_sessions' => DB::raw('completed_sessions + 1'),
             'updated_at' => now(),
-        ]);
+        ];
+        if ($incrementCompleted) {
+            $updates['completed_sessions'] = DB::raw('completed_sessions + 1');
+        }
+
+        DB::table('mentor_profiles')->where('user_id', $b->mentor_id)->update($updates);
 
         $mentor = DB::table('mentor_profiles')->where('user_id', $b->mentor_id)->first();
-        $after = $mentor->redeemable_balance + $mentor->non_redeemable_balance;
+        $afterMentor = (int) $mentor->redeemable_balance + (int) $mentor->non_redeemable_balance;
 
         if ($earnMain > 0) {
-            $this->mentorTx($b, 'redeemable', $earnMain, $after - $earnPromo, 'Pendapatan sesi');
+            $this->mentorTx($b, 'redeemable', $earnMain, $afterMentor, 'Pendapatan sesi');
         }
 
         if ($earnPromo > 0) {
-            $this->mentorTx($b, 'non_redeemable', $earnPromo, $after, 'Pendapatan sesi (koin promo)');
+            $mentorWallet = MenteeProfile::lockForUpdate()->find($b->mentor_id);
+            if (! $mentorWallet) {
+                $mentorWallet = MenteeProfile::firstOrCreate(['user_id' => $b->mentor_id]);
+                $mentorWallet = MenteeProfile::lockForUpdate()->find($b->mentor_id);
+            }
+
+            PromoLot::create([
+                'user_id' => $b->mentor_id,
+                'source' => 'pendapatan_sesi',
+                'amount' => $earnPromo,
+                'remaining' => $earnPromo,
+                'expires_at' => now()->addDays((int) config('mentlify.promo_bonus_days', 90)),
+            ]);
+
+            $mentorWallet->promo_balance += $earnPromo;
+            $mentorWallet->save();
+
+            WalletTransaction::create([
+                'user_id' => $b->mentor_id,
+                'type' => 'pendapatan_sesi',
+                'balance_type' => 'promo',
+                'amount' => $earnPromo,
+                'balance_after' => $mentorWallet->main_balance + $mentorWallet->promo_balance,
+                'reference_type' => 'booking',
+                'reference_id' => $b->id,
+                'note' => 'Pendapatan sesi (koin promo)',
+            ]);
         }
 
         $b->commission_main = $commissionMain;

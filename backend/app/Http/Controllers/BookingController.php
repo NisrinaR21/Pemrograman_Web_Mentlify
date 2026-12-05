@@ -5,7 +5,6 @@ namespace App\Http\Controllers;
 use App\Exceptions\BookingException;
 use App\Models\Booking;
 use App\Services\BookingService;
-use App\Services\OtpService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -13,7 +12,7 @@ use Illuminate\Support\Facades\DB;
 
 class BookingController extends Controller
 {
-    public function __construct(private BookingService $bookings, private OtpService $otp)
+    public function __construct(private BookingService $bookings)
     {
     }
 
@@ -46,11 +45,11 @@ class BookingController extends Controller
     {
         $data = $request->validate([
             'as' => ['nullable', 'in:mentee,mentor'],
-            'status' => ['nullable', 'in:menunggu,dikonfirmasi,berlangsung,selesai,ditolak,kedaluwarsa,dibatalkan_mentee,dibatalkan_mentor,sengketa,refund_sengketa'],
+            'status' => ['nullable', 'in:menunggu,dikonfirmasi,berlangsung,selesai,selesai_admin,ditolak,kedaluwarsa,dibatalkan_mentee,dibatalkan_mentor,dibatalkan_sistem,dibatalkan_admin,peninjauan_admin,refund_sengketa'],
         ]);
 
         $this->bookings->expirePending();
-        $this->bookings->settleDue();
+        $this->bookings->processOtpDeadlines();
 
         $as = $data['as'] ?? ($request->user()->role === 'mentor' ? 'mentor' : 'mentee');
         $col = $as === 'mentor' ? 'mentor_id' : 'mentee_id';
@@ -72,7 +71,7 @@ class BookingController extends Controller
     public function show(Request $request, int $id): JsonResponse
     {
         $this->bookings->expirePending();
-        $this->bookings->settleDue();
+        $this->bookings->processOtpDeadlines();
 
         $uid = $request->user()->id;
 
@@ -89,26 +88,27 @@ class BookingController extends Controller
 
     public function confirm(Request $request, int $id): JsonResponse
     {
-        $data = $request->validate([
-            'meeting_url' => ['required', 'url:https', 'max:300', function ($attr, $value, $fail) {
-                $host = strtolower((string) parse_url($value, PHP_URL_HOST));
-
-                $ok = $host === 'meet.google.com' || $host === 'zoom.us' || str_ends_with($host, '.zoom.us');
-
-                if (! $ok) {
-                    $fail('Tautan harus berupa Google Meet (meet.google.com) atau Zoom (zoom.us).');
-                }
-            }],
-        ], [
-            'meeting_url.required' => 'Tautan Meet/Zoom wajib diisi.',
-            'meeting_url.url' => 'Tautan harus diawali https://',
-        ]);
+        $data = $this->validateMeetingUrl($request);
 
         return $this->run(function () use ($request, $id, $data) {
             $b = $this->bookings->confirm($request->user(), $id, $data['meeting_url']);
 
             return response()->json([
-                'message' => 'Booking dikonfirmasi. OTP check-in sudah dibuat dan terlihat oleh mentee.',
+                'message' => 'Booking dikonfirmasi. OTP sesi sudah dibuat dan hanya terlihat oleh mentor.',
+                'booking' => $this->payload($b->load(['mentor:id,name', 'mentee:id,name', 'topic']), $request),
+            ]);
+        });
+    }
+
+    public function updateMeetingUrl(Request $request, int $id): JsonResponse
+    {
+        $data = $this->validateMeetingUrl($request);
+
+        return $this->run(function () use ($request, $id, $data) {
+            $b = $this->bookings->updateMeetingUrl($request->user(), $id, $data['meeting_url']);
+
+            return response()->json([
+                'message' => 'Tautan pertemuan berhasil diperbarui.',
                 'booking' => $this->payload($b->load(['mentor:id,name', 'mentee:id,name', 'topic']), $request),
             ]);
         });
@@ -132,19 +132,43 @@ class BookingController extends Controller
 
     public function checkin(Request $request, int $id): JsonResponse
     {
+        return $this->run(function () use ($request, $id) {
+            $b = $this->bookings->checkin($request->user(), $id);
+
+            return response()->json([
+                'message' => 'Kehadiranmu tercatat. Sesi berlangsung.',
+                'booking' => $this->payload($b->load(['mentor:id,name', 'mentee:id,name', 'topic']), $request),
+            ]);
+        });
+    }
+
+    public function verifyOtp(Request $request, int $id): JsonResponse
+    {
         $data = $request->validate([
             'otp' => ['required', 'digits:6'],
         ], [
+            'otp.required' => 'OTP wajib diisi.',
             'otp.digits' => 'OTP harus 6 digit angka.',
         ]);
 
         return $this->run(function () use ($request, $id, $data) {
-            $b = $this->bookings->checkin($request->user(), $id, $data['otp']);
+            $b = $this->bookings->verifyOtp($request->user(), $id, $data['otp']);
 
             return response()->json([
-                'message' => 'Check-in berhasil. Sesi berlangsung.',
+                'message' => 'OTP benar. Sesi selesai dan koin sudah disalurkan ke mentor.',
                 'booking' => $this->payload($b->load(['mentor:id,name', 'mentee:id,name', 'topic']), $request),
             ]);
+        });
+    }
+
+    public function otp(Request $request, int $id): JsonResponse
+    {
+        return $this->run(function () use ($request, $id) {
+            $r = $this->bookings->otpForMentor($request->user(), $id);
+
+            return response()
+                ->json(['otp' => $r['otp']])
+                ->header('Cache-Control', 'no-store, private');
         });
     }
 
@@ -211,6 +235,24 @@ class BookingController extends Controller
         });
     }
 
+    private function validateMeetingUrl(Request $request): array
+    {
+        return $request->validate([
+            'meeting_url' => ['required', 'url:https', 'max:300', function ($attr, $value, $fail) {
+                $host = strtolower((string) parse_url($value, PHP_URL_HOST));
+
+                $ok = $host === 'meet.google.com' || $host === 'zoom.us' || str_ends_with($host, '.zoom.us');
+
+                if (! $ok) {
+                    $fail('Tautan harus berupa Google Meet (meet.google.com) atau Zoom (zoom.us).');
+                }
+            }],
+        ], [
+            'meeting_url.required' => 'Tautan Meet/Zoom wajib diisi.',
+            'meeting_url.url' => 'Tautan harus diawali https://',
+        ]);
+    }
+
     private function run(callable $fn): JsonResponse
     {
         try {
@@ -223,17 +265,19 @@ class BookingController extends Controller
     private function payload(Booking $b, Request $request): array
     {
         $cfg = config('mentlify.session');
-        $uid = $request->user()->id;
+        $uid = (int) $request->user()->id;
+        $now = now();
 
-        $opens = $b->start_at->copy()->subMinutes($cfg['checkin_open_minutes']);
-        $closes = $b->end_at->copy()->addMinutes($cfg['report_window_minutes']);
-        $inWindow = now()->between($opens, $closes);
-        $live = in_array($b->status, ['dikonfirmasi', 'berlangsung'], true);
+        $isMentee = (int) $b->mentee_id === $uid;
+        $isMentor = (int) $b->mentor_id === $uid;
 
-        $showOtp = $live && $inWindow && $b->mentee_id === $uid && $b->otp_encrypted && ! $b->otp_locked_at;
+        $opens = $b->start_at->copy()->subMinutes((int) $cfg['checkin_open_minutes']);
+        $otpDeadline = $this->bookings->otpDeadline($b);
+        $respondBy = $this->bookings->respondDeadline($b);
+        $inWindow = $now->between($opens, $otpDeadline);
+        $live = in_array($b->status, Booking::LIVE, true);
 
-        $isMentee = (int) $b->mentee_id === (int) $uid;
-        $secsToStart = $b->start_at->getTimestamp() - now()->getTimestamp();
+        $secsToStart = $b->start_at->getTimestamp() - $now->getTimestamp();
         $reportOpens = $b->start_at->copy()->addMinutes((int) ($cfg['report_open_minutes'] ?? 15));
         $canCancel = $secsToStart > 0 && ($isMentee
             ? in_array($b->status, ['menunggu', 'dikonfirmasi'], true)
@@ -241,12 +285,25 @@ class BookingController extends Controller
         $refundedTotal = (int) $b->refunded_main + (int) $b->refunded_promo;
         $escrowTotal = (int) $b->escrow_main + (int) $b->escrow_promo;
 
+        $myCheckin = $isMentor ? $b->checkin_mentor_at : $b->checkin_mentee_at;
+        $canCheckin = $live
+            && $now->between($opens, $b->end_at)
+            && $myCheckin === null;
+
+        $canVerifyOtp = $isMentee
+            && $live
+            && ! $b->otp_locked_at
+            && $now->between($b->start_at, $otpDeadline);
+
+        $isCompleted = in_array($b->status, ['selesai', 'selesai_admin'], true);
+
         return [
             'id' => $b->id,
             'status' => $b->status,
             'status_note' => $b->status_note,
             'start_at' => $b->start_at->format('Y-m-d\TH:i:s\Z'),
             'end_at' => $b->end_at->format('Y-m-d\TH:i:s\Z'),
+            'respond_by' => $respondBy->format('Y-m-d\TH:i:s\Z'),
             'mentor' => ['id' => $b->mentor_id, 'name' => $b->mentor?->name],
             'mentee' => ['id' => $b->mentee_id, 'name' => $b->mentee?->name],
             'topic' => $b->topic ? ['id' => $b->topic->id, 'name' => $b->topic->name] : null,
@@ -254,10 +311,20 @@ class BookingController extends Controller
             'price' => $b->price,
             'escrow' => ['main' => $b->escrow_main, 'promo' => $b->escrow_promo],
             'checkin_opens_at' => $opens->format('Y-m-d\TH:i:s\Z'),
-            'can_checkin' => $b->status === 'dikonfirmasi' && $b->mentor_id === $uid && now()->between($opens, $b->end_at) && ! $b->otp_locked_at,
             'meeting_url' => $live && $inWindow ? $b->meeting_url : null,
-            'otp' => $showOtp ? $this->otp->decrypt($b->otp_encrypted) : null,
+            'can_edit_meeting_url' => $isMentor && $b->status === 'dikonfirmasi' && $secsToStart > 0,
+
+            'can_checkin' => $canCheckin,
+            'checkin_mentor_at' => $b->checkin_mentor_at?->format('Y-m-d\TH:i:s\Z'),
+            'checkin_mentee_at' => $b->checkin_mentee_at?->format('Y-m-d\TH:i:s\Z'),
+
+            'otp_available' => $isMentor && $this->bookings->otpVisibleToMentor($b),
+            'can_verify_otp' => $canVerifyOtp,
+            'otp_attempts_left' => $isMentee && $live
+                ? max(0, (int) $cfg['otp_max_attempts'] - (int) $b->otp_attempts)
+                : null,
             'otp_locked' => (bool) $b->otp_locked_at,
+            'otp_deadline_at' => $otpDeadline->format('Y-m-d\TH:i:s\Z'),
 
             'can_cancel' => $canCancel,
             'cancel_refund_percent' => $canCancel ? ($isMentee ? $this->bookings->menteeRefundPercent($b) : 100) : null,
@@ -267,22 +334,22 @@ class BookingController extends Controller
 
             'report_opens_at' => $reportOpens->format('Y-m-d\TH:i:s\Z'),
             'can_report_no_show' => $isMentee
-                && in_array($b->status, ['dikonfirmasi', 'berlangsung'], true)
-                && now()->between($reportOpens, $closes),
-            'dispute_id' => in_array($b->status, ['sengketa', 'refund_sengketa'], true)
+                && $live
+                && $now->between($reportOpens, $otpDeadline),
+            'dispute_id' => in_array($b->status, [Booking::STATUS_PENINJAUAN, 'refund_sengketa', 'dibatalkan_admin'], true) || DB::table('disputes')->where('booking_id', $b->id)->exists()
                 ? DB::table('disputes')->where('booking_id', $b->id)->value('id')
                 : null,
             'checkin_at' => $b->checkin_at?->format('Y-m-d\TH:i:s\Z'),
             'completed_at' => $b->completed_at?->format('Y-m-d\TH:i:s\Z'),
-            'has_review' => $b->status === 'selesai' && DB::table('reviews')->where('booking_id', $b->id)->exists(),
+            'has_review' => $isCompleted && DB::table('reviews')->where('booking_id', $b->id)->exists(),
 
-            'settlement' => $b->status === 'selesai' && $b->mentor_id === $uid ? [
+            'settlement' => $isCompleted && $isMentor ? [
                 'commission_main' => $b->commission_main,
                 'commission_promo' => $b->commission_promo,
                 'earned_redeemable' => $b->earned_redeemable,
                 'earned_non_redeemable' => $b->earned_non_redeemable,
             ] : null,
-            'refund' => $isMentee && ($refundedTotal > 0 || in_array($b->status, ['ditolak', 'kedaluwarsa', 'dibatalkan_mentee', 'dibatalkan_mentor', 'refund_sengketa'], true))
+            'refund' => $isMentee && ($refundedTotal > 0 || in_array($b->status, ['ditolak', 'kedaluwarsa', 'dibatalkan_mentee', 'dibatalkan_mentor', 'dibatalkan_sistem', 'dibatalkan_admin', 'refund_sengketa'], true))
                 ? [
                     'main' => $b->refunded_main,
                     'promo' => $b->refunded_promo,

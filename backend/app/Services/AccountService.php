@@ -12,7 +12,7 @@ use Illuminate\Support\Str;
 
 class AccountService
 {
-    private const ACTIVE_BOOKING = ['menunggu', 'dikonfirmasi', 'berlangsung', 'sengketa'];
+    private const ACTIVE_BOOKING = Booking::ACTIVE;
 
     public function __construct(
         private AuditLogger $audit,

@@ -147,8 +147,11 @@ Route::middleware(['auth:sanctum', EnsureActiveAccount::class])->group(function 
         Route::post('/', [BookingController::class, 'store'])->middleware('throttle:20,1');
         Route::get('/{id}', [BookingController::class, 'show'])->whereNumber('id');
         Route::post('/{id}/confirm', [BookingController::class, 'confirm'])->whereNumber('id');
+        Route::patch('/{id}/meeting-url', [BookingController::class, 'updateMeetingUrl'])->whereNumber('id');
         Route::post('/{id}/reject', [BookingController::class, 'reject'])->whereNumber('id');
         Route::post('/{id}/checkin', [BookingController::class, 'checkin'])->whereNumber('id')->middleware('throttle:30,1');
+        Route::post('/{id}/verify-otp', [BookingController::class, 'verifyOtp'])->whereNumber('id')->middleware('throttle:10,1');
+        Route::get('/{id}/otp', [BookingController::class, 'otp'])->whereNumber('id')->middleware('throttle:30,1');
 
         Route::post('/{id}/cancel', [BookingController::class, 'cancel'])->whereNumber('id');
         Route::post('/{id}/report-no-show', [BookingController::class, 'reportNoShow'])->whereNumber('id')->middleware('throttle:10,1');

@@ -141,8 +141,8 @@ class DisputeService
 
             $b = Booking::lockForUpdate()->find($d->booking_id);
 
-            if (! $b || $b->status !== 'sengketa') {
-                throw new BookingException('Booking tidak berstatus sengketa.', 409, 'status_salah');
+            if (! $b || $b->status !== Booking::STATUS_PENINJAUAN) {
+                throw new BookingException('Booking tidak berstatus peninjauan admin.', 409, 'status_salah');
             }
 
             if ($decision === 'distribusi' && ($menteePercent === null || $menteePercent < 1 || $menteePercent > 99)) {

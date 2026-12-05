@@ -39,9 +39,10 @@ return [
         'duration_minutes' => 60,
         'checkin_open_minutes' => (int) env('MENTLIFY_CHECKIN_OPEN_MINUTES', 15),
         'report_open_minutes' => 15,
-        'report_window_minutes' => 15,
+        'otp_window_minutes' => (int) env('MENTLIFY_OTP_WINDOW_MINUTES', 15),
+        'report_window_minutes' => (int) env('MENTLIFY_OTP_WINDOW_MINUTES', 15),
         'otp_max_attempts' => 5,
-        'refund_lot_days' => 90,
+        'refund_lot_days' => 7,
     ],
 
     'cancellation' => [

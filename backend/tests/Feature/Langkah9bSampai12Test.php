@@ -450,10 +450,48 @@ class Langkah9bSampai12Test extends TestCase
         $id = $this->book($mentee, $mentor, $slot)->assertCreated()->json('booking.id');
         $this->assertSame(80, $mentee->menteeProfile()->first()->main_balance);
 
-        $this->travelTo(\Carbon\Carbon::parse($slot)->addMinute());
+        // Batas waktu respons = min(created_at + 24 jam, start_at - 2 jam)
+        $this->travelTo(\Carbon\Carbon::parse($slot)->subHours(2)->addMinute());
         Sanctum::actingAs($mentee);
         $this->getJson("/api/bookings/$id")->assertOk()->assertJsonPath('booking.status', 'kedaluwarsa')->assertJsonPath('booking.refund.main', 20);
         $this->assertSame(100, $mentee->menteeProfile()->first()->main_balance);
+
+        // Kasus booking jauh hari (> 24 jam): kedaluwarsa di created_at + 24 jam walau start_at masih lama
+        $this->travelBack();
+        $farSlot = \Carbon\Carbon::parse($slot)->addDays(3)->format('Y-m-d\TH:i:s\Z');
+        $id2 = $this->book($mentee, $mentor, $farSlot)->assertCreated()->json('booking.id');
+        $this->travelTo(now()->addHours(24)->addMinute());
+        Sanctum::actingAs($mentee);
+        $this->getJson("/api/bookings/$id2")->assertOk()->assertJsonPath('booking.status', 'kedaluwarsa');
+    }
+
+    public function test_mentor_ganti_tautan_pertemuan_domain_sama(): void
+    {
+        $mentor = $this->mentor('ml@umrah.ac.id', 20);
+        $mentee = $this->user('el@umrah.ac.id', 'mentee');
+        $this->fund($mentee, 100);
+        [$id, $start] = $this->confirmed($mentor, $mentee);
+
+        // Domain berbeda ditolak
+        Sanctum::actingAs($mentor);
+        $this->patchJson("/api/bookings/$id/meeting-url", ['meeting_url' => 'https://zoom.us/j/123456'])
+            ->assertStatus(422)->assertJsonPath('code', 'domain_berbeda');
+
+        // Mentee tidak boleh mengganti tautan
+        Sanctum::actingAs($mentee);
+        $this->patchJson("/api/bookings/$id/meeting-url", ['meeting_url' => 'https://meet.google.com/xyz-uvwx-rst'])
+            ->assertStatus(404);
+
+        // Domain sama berhasil dan mengirim notifikasi ke mentee
+        Sanctum::actingAs($mentor);
+        $this->patchJson("/api/bookings/$id/meeting-url", ['meeting_url' => 'https://meet.google.com/xyz-uvwx-rst'])
+            ->assertOk()->assertJsonPath('booking.meeting_url', 'https://meet.google.com/xyz-uvwx-rst');
+        $this->assertDatabaseHas('app_notifications', ['user_id' => $mentee->id, 'type' => 'tautan_diubah']);
+
+        // Setelah sesi dimulai ditolak
+        $this->travelTo($start->copy()->addMinute());
+        $this->patchJson("/api/bookings/$id/meeting-url", ['meeting_url' => 'https://meet.google.com/aaa-bbbb-ccc'])
+            ->assertStatus(422)->assertJsonPath('code', 'sesi_sudah_mulai');
     }
 
     private function confirmed(User $mentor, User $mentee): array
@@ -481,28 +519,34 @@ class Langkah9bSampai12Test extends TestCase
 
         $this->travelTo($start->copy()->subMinutes(16));
         Sanctum::actingAs($mentor);
-        $this->postJson("/api/bookings/$id/checkin", ['otp' => $otp])->assertStatus(422)->assertJsonPath('code', 'belum_waktunya');
+        $this->postJson("/api/bookings/$id/checkin")->assertStatus(422)->assertJsonPath('code', 'belum_waktunya');
         Sanctum::actingAs($mentee);
-        $this->assertNull($this->getJson("/api/bookings/$id")->json('booking.otp'));
+        $vBefore = $this->getJson("/api/bookings/$id")->json('booking');
+        $this->assertNull($vBefore['otp'] ?? null);
 
         $this->travelTo($start->copy()->subMinutes(14));
         $v = $this->getJson("/api/bookings/$id")->json('booking');
-        $this->assertSame($otp, $v['otp']);
+        $this->assertNull($v['otp'] ?? null);
         $this->assertSame('https://meet.google.com/abc-defg-hij', $v['meeting_url']);
+
+        // Mentee bisa check-in dua arah tanpa OTP
+        $this->postJson("/api/bookings/$id/checkin")->assertOk()->assertJsonPath('booking.status', 'berlangsung');
+        $this->assertNotNull(Booking::find($id)->checkin_mentee_at);
+
+        // Mentor check-in dan baru boleh melihat OTP lewat GET /otp
         Sanctum::actingAs($mentor);
         $mv = $this->getJson("/api/bookings/$id")->json('booking');
-        $this->assertNull($mv['otp']);
         $this->assertSame('https://meet.google.com/abc-defg-hij', $mv['meeting_url']);
         $this->assertTrue($mv['can_checkin']);
+        $this->postJson("/api/bookings/$id/checkin")->assertOk()->assertJsonPath('booking.status', 'berlangsung');
+        $this->getJson("/api/bookings/$id/otp")->assertOk()->assertExactJson(['otp' => $otp]);
 
+        // Mentee verifikasi OTP saat sesi berlangsung
+        $this->travelTo($start->copy()->addMinutes(10));
         Sanctum::actingAs($mentee);
-        $this->postJson("/api/bookings/$id/checkin", ['otp' => $otp])->assertStatus(404);
-
-        Sanctum::actingAs($mentor);
-        $this->postJson("/api/bookings/$id/checkin", ['otp' => '12ab'])->assertStatus(422);
-
-        $this->postJson("/api/bookings/$id/checkin", ['otp' => $otp])->assertOk()->assertJsonPath('booking.status', 'berlangsung');
-        $this->assertSame('berlangsung', Booking::find($id)->status);
+        $this->postJson("/api/bookings/$id/verify-otp", ['otp' => '12ab'])->assertStatus(422);
+        $this->postJson("/api/bookings/$id/verify-otp", ['otp' => $otp])->assertOk()->assertJsonPath('booking.status', 'selesai');
+        $this->assertSame('selesai', Booking::find($id)->status);
     }
 
     public function test_otp_salah_lima_kali_terkunci_dan_sengketa_otomatis(): void
@@ -514,22 +558,22 @@ class Langkah9bSampai12Test extends TestCase
         $otp = $this->otpOf($id);
         $salah = $otp === '000000' ? '111111' : '000000';
 
-        $this->travelTo($start->copy()->subMinutes(5));
-        Sanctum::actingAs($mentor);
+        $this->travelTo($start->copy()->addMinutes(5));
+        Sanctum::actingAs($mentee);
 
         for ($i = 1; $i <= 4; $i++) {
-            $r = $this->postJson("/api/bookings/$id/checkin", ['otp' => $salah])->assertStatus(422)->assertJsonPath('code', 'otp_salah');
+            $r = $this->postJson("/api/bookings/$id/verify-otp", ['otp' => $salah])->assertStatus(422)->assertJsonPath('code', 'otp_salah');
             $this->assertStringContainsString('Sisa percobaan: '.(5 - $i), $r->json('message'));
         }
 
-        $this->postJson("/api/bookings/$id/checkin", ['otp' => $salah])->assertStatus(423)->assertJsonPath('code', 'otp_terkunci');
+        $this->postJson("/api/bookings/$id/verify-otp", ['otp' => $salah])->assertStatus(423)->assertJsonPath('code', 'otp_terkunci');
 
         $b = Booking::find($id);
-        $this->assertSame('sengketa', $b->status);
+        $this->assertSame('peninjauan_admin', $b->status);
         $this->assertNotNull($b->otp_locked_at);
         $this->assertSame(1, DB::table('disputes')->where('booking_id', $id)->where('reason', 'otp_terkunci')->count());
 
-        $this->postJson("/api/bookings/$id/checkin", ['otp' => $otp])->assertStatus(423);
+        $this->postJson("/api/bookings/$id/verify-otp", ['otp' => $otp])->assertStatus(423);
         $this->assertSame(1, DB::table('disputes')->where('booking_id', $id)->count());
 
         Sanctum::actingAs($mentee);
@@ -542,11 +586,10 @@ class Langkah9bSampai12Test extends TestCase
         $mentee = $this->user('mentee@umrah.ac.id', 'mentee');
         $this->fund($mentee, 100);
         [$id, $start] = $this->confirmed($mentor, $mentee);
-        $otp = $this->otpOf($id);
 
         $this->travelTo($start->copy()->addMinutes(61));
         Sanctum::actingAs($mentor);
-        $this->postJson("/api/bookings/$id/checkin", ['otp' => $otp])->assertStatus(422)->assertJsonPath('code', 'terlambat');
+        $this->postJson("/api/bookings/$id/checkin")->assertStatus(422)->assertJsonPath('code', 'terlambat');
     }
 
     public function test_penyelesaian_komisi_20_persen_dibulatkan_ke_bawah_per_jenis_koin(): void
@@ -561,15 +604,11 @@ class Langkah9bSampai12Test extends TestCase
 
         $this->travelTo($start->copy()->subMinutes(10));
         Sanctum::actingAs($mentor);
-        $this->postJson("/api/bookings/$id/checkin", ['otp' => $otp])->assertOk();
+        $this->postJson("/api/bookings/$id/checkin")->assertOk();
 
-        $this->travelTo($start->copy()->addMinutes(60 + 14));
-        $this->artisan('bookings:settle')->assertSuccessful();
-        $this->assertSame('berlangsung', Booking::find($id)->status);
-        $this->assertSame(0, MentorProfile::find($mentor->id)->redeemable_balance);
-
-        $this->travelTo($start->copy()->addMinutes(60 + 15));
-        $this->artisan('bookings:settle')->assertSuccessful();
+        $this->travelTo($start->copy()->addMinutes(60 + 5));
+        Sanctum::actingAs($mentee);
+        $this->postJson("/api/bookings/$id/verify-otp", ['otp' => $otp])->assertOk();
 
         $b = Booking::find($id);
         $this->assertSame('selesai', $b->status);
@@ -577,8 +616,15 @@ class Langkah9bSampai12Test extends TestCase
 
         $mp = MentorProfile::find($mentor->id);
         $this->assertSame(4, $mp->redeemable_balance);
-        $this->assertSame(10, $mp->non_redeemable_balance);
+        $this->assertSame(0, $mp->non_redeemable_balance);
         $this->assertSame(1, $mp->completed_sessions);
+        $this->assertSame(10, $mentor->menteeProfile()->first()->promo_balance);
+        $this->assertDatabaseHas('promo_lots', [
+            'user_id' => $mentor->id,
+            'source' => 'pendapatan_sesi',
+            'amount' => 10,
+            'remaining' => 10,
+        ]);
 
         $this->artisan('bookings:settle')->assertSuccessful();
         $this->assertSame(4, MentorProfile::find($mentor->id)->redeemable_balance);
@@ -586,9 +632,17 @@ class Langkah9bSampai12Test extends TestCase
 
         Sanctum::actingAs($mentor);
         $this->assertSame(2, DB::table('wallet_transactions')->where('user_id', $mentor->id)->where('type', 'pendapatan_sesi')->count());
+        $this->assertDatabaseHas('wallet_transactions', [
+            'user_id' => $mentor->id,
+            'type' => 'pendapatan_sesi',
+            'balance_type' => 'promo',
+            'amount' => 10,
+        ]);
         $w = $this->getJson('/api/wallet')->assertOk();
         $this->assertSame(4, $w->json('redeemable'));
-        $this->assertSame(10, $w->json('non_redeemable'));
+        $this->assertSame(0, $w->json('non_redeemable'));
+        $wm = $this->getJson('/api/wallet?mode=mentee')->assertOk();
+        $this->assertSame(10, $wm->json('promo'));
 
         $this->assertNull(Booking::find($id)->active_slot);
     }
@@ -601,11 +655,9 @@ class Langkah9bSampai12Test extends TestCase
         $this->fund($mentee, 10);
         [$id, $start] = $this->confirmed($mentor, $mentee);
         $otp = $this->otpOf($id);
-        $this->travelTo($start->copy()->subMinutes(1));
-        Sanctum::actingAs($mentor);
-        $this->postJson("/api/bookings/$id/checkin", ['otp' => $otp])->assertOk();
-        $this->travelTo($start->copy()->addMinutes(80));
-        $this->artisan('bookings:settle')->assertSuccessful();
+        $this->travelTo($start->copy()->addMinutes(5));
+        Sanctum::actingAs($mentee);
+        $this->postJson("/api/bookings/$id/verify-otp", ['otp' => $otp])->assertOk();
         $b = Booking::find($id);
         $this->assertSame([1, 4], [$b->commission_main, $b->earned_redeemable]);
     }

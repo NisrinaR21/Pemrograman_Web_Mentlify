@@ -114,7 +114,7 @@ class AdminUserController extends Controller
                 'bookings_as_mentor' => DB::table('bookings')->where('mentor_id', $id)->count(),
                 'active_bookings' => DB::table('bookings')
                     ->where(fn ($q) => $q->where('mentee_id', $id)->orWhere('mentor_id', $id))
-                    ->whereIn('status', ['menunggu', 'dikonfirmasi', 'berlangsung', 'sengketa'])->count(),
+                    ->whereIn('status', \App\Models\Booking::ACTIVE)->count(),
                 'violations' => DB::table('mentor_violations')->where('mentor_id', $id)->orderByDesc('id')->limit(10)
                     ->get(['id', 'type', 'booking_id', 'note', 'created_at']),
             ],

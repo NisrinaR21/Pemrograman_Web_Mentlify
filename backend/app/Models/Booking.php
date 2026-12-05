@@ -7,8 +7,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Booking extends Model
 {
+    public const STATUS_PENINJAUAN = 'peninjauan_admin';
 
-    public const ACTIVE = ['menunggu', 'dikonfirmasi', 'berlangsung', 'sengketa'];
+    public const LIVE = ['dikonfirmasi', 'berlangsung'];
+
+    public const ACTIVE = ['menunggu', 'dikonfirmasi', 'berlangsung', self::STATUS_PENINJAUAN];
 
     protected $guarded = [];
 
@@ -19,6 +22,8 @@ class Booking extends Model
             'end_at' => 'datetime',
             'confirmed_at' => 'datetime',
             'checkin_at' => 'datetime',
+            'checkin_mentor_at' => 'datetime',
+            'checkin_mentee_at' => 'datetime',
             'completed_at' => 'datetime',
             'cancelled_at' => 'datetime',
             'otp_locked_at' => 'datetime',

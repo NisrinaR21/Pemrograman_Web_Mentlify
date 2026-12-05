@@ -14,6 +14,7 @@ class NotificationService
         'booking_dikonfirmasi',
         'booking_ditolak',
         'booking_dibatalkan',
+        'tautan_diubah',
         'sesi_selesai',
         'pengingat_sesi',
         'sengketa_dibuka',

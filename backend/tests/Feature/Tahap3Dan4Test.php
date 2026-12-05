@@ -219,10 +219,11 @@ class Tahap3Dan4Test extends TestCase
         $b = Booking::findOrFail($bookingId);
         $otp = app(OtpService::class)->decrypt($b->otp_encrypted);
         $this->travelTo($b->start_at->copy()->subMinutes(10));
-        $this->postJson("/api/bookings/$bookingId/checkin", ['otp' => $otp])->assertOk();
-        $this->travelTo($b->end_at->copy()->addMinutes(20));
+        $this->postJson("/api/bookings/$bookingId/checkin")->assertOk();
+        $this->travelTo($b->start_at->copy()->addMinutes(10));
 
         Sanctum::actingAs($mentee);
+        $this->postJson("/api/bookings/$bookingId/verify-otp", ['otp' => $otp])->assertOk()->assertJsonPath('booking.status', 'selesai');
         $this->getJson("/api/bookings/$bookingId")->assertOk()->assertJsonPath('booking.status', 'selesai');
 
         Sanctum::actingAs($mentor);

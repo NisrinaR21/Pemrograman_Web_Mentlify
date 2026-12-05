@@ -222,7 +222,7 @@ class ChatController extends Controller
         }
 
         if ($user->role === 'admin_sengketa') {
-            $inDispute = in_array($b->status, ['sengketa', 'refund_sengketa'], true)
+            $inDispute = in_array($b->status, [Booking::STATUS_PENINJAUAN, 'refund_sengketa', 'dibatalkan_admin', 'selesai_admin'], true)
                 || DB::table('disputes')->where('booking_id', $b->id)->exists();
             if ($inDispute) {
                 return [$b, true];
